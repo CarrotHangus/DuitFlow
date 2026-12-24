@@ -1,0 +1,6 @@
+{
+  "name": "ClearLedger",
+  "description": "Personal financial tracker to set monthly income, manage commitments, get smart spending and savings suggestions, and track monthly charts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

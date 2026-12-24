@@ -1,0 +1,785 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { Loader2 } from 'lucide-react';
+import type {
+  AppView,
+  BudgetProfile,
+  Commitment,
+  CurrencyCode,
+  Expense,
+  ExternalFund,
+  FinanceState,
+  SavingsGoal,
+  StrategyId,
+} from './types/finance';
+import {
+  autoAllocateMonthlySavings,
+  buildCategoryAllocations,
+  buildMonthlyChartSeries,
+  buildSavingsProjection,
+  calculateBudgetSummary,
+  getEffectiveCurrentSavings,
+  migrateLegacyGoalIfNeeded,
+  roundMoney,
+  shiftMonthKey,
+  syncProfileFromGoals,
+} from './utils/budget';
+import {
+  createDemoState,
+  createEmptyState,
+  DEFAULT_CURRENT_MONTH,
+} from './data/demoData';
+import {
+  clearLocalState,
+  saveLocalState,
+} from './lib/storage';
+import {
+  auth,
+  deleteCommitmentFromCloud,
+  deleteExpenseFromCloud,
+  deleteExternalFundFromCloud,
+  deleteSavingsGoalFromCloud,
+  fetchUserFinanceData,
+  saveProfileToCloud,
+  seedFullStateToCloud,
+  signInWithGoogle,
+  signOutUser,
+  toggleCommitmentPaidInCloud,
+  upsertCommitmentToCloud,
+  upsertExpenseToCloud,
+  upsertExternalFundToCloud,
+  upsertMonthlySnapshotToCloud,
+  upsertSavingsGoalToCloud,
+} from './lib/firebase';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { SetupWizard } from './components/SetupWizard';
+import { AppShell } from './components/AppShell';
+import { DashboardView } from './components/DashboardView';
+import { CommitmentsView } from './components/CommitmentsView';
+import { SpendingView } from './components/SpendingView';
+import { ThemeProvider } from './lib/theme';
+import { PlanView } from './components/PlanView';
+import { AccountSettingsView } from './components/AccountSettingsView';
+import { BrandMark } from './components/BrandMark';
+import { SignInPage } from './components/SignInPage';
+
+function resolveInitialView(): AppView {
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get('view');
+  if (view === 'settings' || view === 'plan' || view === 'spending' || view === 'commitments') {
+    return view;
+  }
+  return 'dashboard';
+}
+
+function ClearLedgerApp() {
+  const [state, setState] = useState<FinanceState>(() => createEmptyState());
+  const [activeView, setActiveView] = useState<AppView>(resolveInitialView);
+  const [currentMonthKey, setCurrentMonthKey] = useState<string>(DEFAULT_CURRENT_MONTH);
+  const [showWizard, setShowWizard] = useState<boolean>(true);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const cloudProfileExistsRef = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  function showToast(msg: string) {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  }
+
+  // Only cache state locally while a user is signed in
+  useEffect(() => {
+    if (user) {
+      saveLocalState(state);
+    }
+  }, [state, user]);
+
+  // Reset scroll to top on screen or tab transitions
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [showWizard, activeView, user]);
+
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthError(null);
+
+      if (!nextUser) {
+        cloudProfileExistsRef.current = false;
+        clearLocalState();
+        setState(createEmptyState());
+        setShowWizard(true);
+        setActiveView('dashboard');
+        setSyncBusy(false);
+        setAuthReady(true);
+        return;
+      }
+
+      setSyncBusy(true);
+      try {
+        const cloudData = await fetchUserFinanceData(nextUser.uid);
+        if (cloudData) {
+          cloudProfileExistsRef.current = true;
+          setState(cloudData);
+          setShowWizard(!cloudData.profile.onboardingCompleted);
+          showToast('Synced your saved budget from the cloud.');
+        } else {
+          cloudProfileExistsRef.current = false;
+          setState(createEmptyState());
+          setShowWizard(true);
+        }
+      } catch (err) {
+        console.error('Cloud load error:', err);
+        setShowWizard(!stateRef.current.profile.onboardingCompleted);
+        showToast('Could not sync right now. Working locally.');
+      } finally {
+        setSyncBusy(false);
+        setAuthReady(true);
+      }
+    });
+    return unsub;
+  }, []);
+
+  const monthExpenses = useMemo(
+    () => state.expenses.filter((e) => e.monthKey === currentMonthKey),
+    [state.expenses, currentMonthKey],
+  );
+
+  const summary = useMemo(
+    () =>
+      calculateBudgetSummary(
+        state.profile,
+        state.commitments,
+        monthExpenses,
+        currentMonthKey,
+      ),
+    [state.profile, state.commitments, monthExpenses, currentMonthKey],
+  );
+
+  const categoryAllocations = useMemo(
+    () => buildCategoryAllocations(summary.suggestedSpending, monthExpenses),
+    [summary.suggestedSpending, monthExpenses],
+  );
+
+  const monthlySeries = useMemo(
+    () =>
+      buildMonthlyChartSeries(
+        state.monthlySnapshots,
+        currentMonthKey,
+        summary,
+        6,
+      ),
+    [state.monthlySnapshots, currentMonthKey, summary],
+  );
+
+  const effectiveSavings = useMemo(
+    () => getEffectiveCurrentSavings(state.profile, state.savingsGoals),
+    [state.profile, state.savingsGoals],
+  );
+
+  const savingsProjection = useMemo(
+    () =>
+      buildSavingsProjection(
+        effectiveSavings,
+        summary.suggestedSavings,
+        currentMonthKey,
+        12,
+      ),
+    [effectiveSavings, summary.suggestedSavings, currentMonthKey],
+  );
+
+  async function syncSnapshotIfSignedIn(nextState: FinanceState, monthKey: string) {
+    if (!user || !cloudProfileExistsRef.current) return;
+    const mExpenses = nextState.expenses.filter((e) => e.monthKey === monthKey);
+    const mSummary = calculateBudgetSummary(
+      nextState.profile,
+      nextState.commitments,
+      mExpenses,
+      monthKey,
+    );
+    const isNew = !nextState.monthlySnapshots.some((s) => s.monthKey === monthKey);
+    try {
+      await upsertMonthlySnapshotToCloud(
+        user.uid,
+        {
+          monthKey,
+          income: mSummary.totalIncome,
+          commitmentsTotal: mSummary.totalCommitments,
+          spendingTotal: mSummary.actualSpent,
+          savingsActual: mSummary.projectedSavings,
+        },
+        isNew,
+      );
+    } catch (err) {
+      console.error('Snapshot sync failed:', err);
+    }
+  }
+
+  async function handleCompleteWizard(profile: BudgetProfile, commitments: Commitment[]) {
+    const prevCommitments = state.commitments;
+    const nextGoals = migrateLegacyGoalIfNeeded(profile, state.savingsGoals);
+    const nextState: FinanceState = {
+      ...state,
+      profile,
+      commitments,
+      savingsGoals: nextGoals,
+    };
+    setState(nextState);
+    setShowWizard(false);
+    setActiveView('dashboard');
+
+    if (user) {
+      setSyncBusy(true);
+      try {
+        await saveProfileToCloud(user.uid, profile, cloudProfileExistsRef.current);
+        cloudProfileExistsRef.current = true;
+
+        const prevIds = new Set(prevCommitments.map((c) => c.id));
+        const nextIds = new Set(commitments.map((c) => c.id));
+
+        for (const old of prevCommitments) {
+          if (!nextIds.has(old.id)) {
+            await deleteCommitmentFromCloud(user.uid, old.id);
+          }
+        }
+        for (const c of commitments) {
+          await upsertCommitmentToCloud(user.uid, c, !prevIds.has(c.id));
+        }
+        await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+      } catch (err) {
+        console.error('Wizard cloud save failed:', err);
+        showToast('Saved locally. Cloud sync encountered an error.');
+      } finally {
+        setSyncBusy(false);
+      }
+    }
+  }
+
+  function handleLoadDemo() {
+    const demo = createDemoState(currentMonthKey);
+    setState(demo);
+    setShowWizard(false);
+    setActiveView('dashboard');
+    showToast('Loaded sample financial data.');
+    if (user && !cloudProfileExistsRef.current) {
+      void seedFullStateToCloud(user.uid, demo).then(() => {
+        cloudProfileExistsRef.current = true;
+      });
+    }
+  }
+
+  async function handleChangeStrategy(strategyId: StrategyId, customPct?: number) {
+    const nextCustom = customPct ?? state.profile.customSpendingPercent;
+    const nextProfile: BudgetProfile = {
+      ...state.profile,
+      strategyId,
+      customSpendingPercent: nextCustom,
+    };
+    setState((prev) => ({ ...prev, profile: nextProfile }));
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await saveProfileToCloud(user.uid, nextProfile, true);
+      } catch (err) {
+        console.error('Strategy sync failed:', err);
+      }
+    }
+  }
+
+  async function handleSaveGoal(goal: SavingsGoal, isNew: boolean) {
+    const nextGoals = isNew
+      ? [...state.savingsGoals, goal]
+      : state.savingsGoals.map((g) => (g.id === goal.id ? goal : g));
+    const nextProfile = syncProfileFromGoals(state.profile, nextGoals);
+    setState((prev) => ({ ...prev, profile: nextProfile, savingsGoals: nextGoals }));
+    showToast(isNew ? `Added "${goal.name}".` : `Updated "${goal.name}".`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertSavingsGoalToCloud(user.uid, goal, isNew);
+        await saveProfileToCloud(user.uid, nextProfile, true);
+      } catch (err) {
+        console.error('Goal sync failed:', err);
+      }
+    }
+  }
+
+  async function handleDeleteGoal(goalId: string) {
+    const target = state.savingsGoals.find((g) => g.id === goalId);
+    const nextGoals = state.savingsGoals.filter((g) => g.id !== goalId);
+    const nextProfile =
+      nextGoals.length > 0
+        ? syncProfileFromGoals(state.profile, nextGoals)
+        : { ...state.profile, currentSavings: 0 };
+    setState((prev) => ({ ...prev, profile: nextProfile, savingsGoals: nextGoals }));
+    if (target) showToast(`Removed "${target.name}".`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await deleteSavingsGoalFromCloud(user.uid, goalId);
+        await saveProfileToCloud(user.uid, nextProfile, true);
+      } catch (err) {
+        console.error('Goal delete failed:', err);
+      }
+    }
+  }
+
+  async function handleContributeGoal(goalId: string, deltaAmount: number) {
+    const target = state.savingsGoals.find((g) => g.id === goalId);
+    if (!target) return;
+    const nextAmount = roundMoney(Math.max(0, target.currentAmount + deltaAmount));
+    const updatedGoal: SavingsGoal = { ...target, currentAmount: nextAmount };
+    const nextGoals = state.savingsGoals.map((g) => (g.id === goalId ? updatedGoal : g));
+    const nextProfile = syncProfileFromGoals(state.profile, nextGoals);
+    setState((prev) => ({ ...prev, profile: nextProfile, savingsGoals: nextGoals }));
+    showToast(
+      deltaAmount >= 0
+        ? `Added funds to "${target.name}".`
+        : `Withdrew funds from "${target.name}".`,
+    );
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertSavingsGoalToCloud(user.uid, updatedGoal, false);
+        await saveProfileToCloud(user.uid, nextProfile, true);
+      } catch (err) {
+        console.error('Goal contribution sync failed:', err);
+      }
+    }
+  }
+
+  async function handleAutoSplitGoals() {
+    const nextGoals = autoAllocateMonthlySavings(state.savingsGoals, summary.suggestedSavings);
+    setState((prev) => ({ ...prev, savingsGoals: nextGoals }));
+    showToast('Split monthly savings evenly across active goals.');
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        for (const g of nextGoals) {
+          await upsertSavingsGoalToCloud(user.uid, g, false);
+        }
+      } catch (err) {
+        console.error('Auto-split sync failed:', err);
+      }
+    }
+  }
+
+  async function handleSaveExternalFund(fund: ExternalFund, isNew: boolean) {
+    const currentFunds = state.externalFunds ?? [];
+    const nextFunds = isNew
+      ? [...currentFunds, fund]
+      : currentFunds.map((f) => (f.id === fund.id ? fund : f));
+    setState((prev) => ({ ...prev, externalFunds: nextFunds }));
+    showToast(isNew ? `Added "${fund.name}".` : `Updated "${fund.name}".`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertExternalFundToCloud(user.uid, fund, isNew);
+      } catch (err) {
+        console.error('External fund sync failed:', err);
+      }
+    }
+  }
+
+  async function handleDeleteExternalFund(fundId: string) {
+    const currentFunds = state.externalFunds ?? [];
+    const target = currentFunds.find((f) => f.id === fundId);
+    const nextFunds = currentFunds.filter((f) => f.id !== fundId);
+    setState((prev) => ({ ...prev, externalFunds: nextFunds }));
+    if (target) showToast(`Removed "${target.name}".`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await deleteExternalFundFromCloud(user.uid, fundId);
+      } catch (err) {
+        console.error('External fund delete failed:', err);
+      }
+    }
+  }
+
+  async function handleAdjustExternalFundBalance(fundId: string, deltaAmount: number) {
+    const currentFunds = state.externalFunds ?? [];
+    const target = currentFunds.find((f) => f.id === fundId);
+    if (!target) return;
+    const nextBalance = roundMoney(Math.max(0, target.balance + deltaAmount));
+    const updatedFund: ExternalFund = { ...target, balance: nextBalance };
+    const nextFunds = currentFunds.map((f) => (f.id === fundId ? updatedFund : f));
+    setState((prev) => ({ ...prev, externalFunds: nextFunds }));
+    showToast(
+      deltaAmount >= 0
+        ? `Updated "${target.name}" (+deposit).`
+        : `Updated "${target.name}" (withdrawal).`,
+    );
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertExternalFundToCloud(user.uid, updatedFund, false);
+      } catch (err) {
+        console.error('External fund balance sync failed:', err);
+      }
+    }
+  }
+
+  async function handleSaveCommitment(commitment: Commitment, isNew: boolean) {
+    const nextCommitments = isNew
+      ? [...state.commitments, commitment]
+      : state.commitments.map((c) => (c.id === commitment.id ? commitment : c));
+    const nextState: FinanceState = { ...state, commitments: nextCommitments };
+    setState(nextState);
+
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertCommitmentToCloud(user.uid, commitment, isNew);
+        await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+      } catch (err) {
+        console.error('Commitment save failed:', err);
+      }
+    }
+  }
+
+  async function handleToggleCommitmentPaid(id: string) {
+    const target = state.commitments.find((c) => c.id === id);
+    if (!target) return;
+    const nextPaid = !target.isPaid;
+    setState((prev) => ({
+      ...prev,
+      commitments: prev.commitments.map((c) =>
+        c.id === id ? { ...c, isPaid: nextPaid } : c,
+      ),
+    }));
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await toggleCommitmentPaidInCloud(user.uid, id, nextPaid);
+      } catch (err) {
+        console.error('Toggle paid failed:', err);
+      }
+    }
+  }
+
+  async function handleDeleteCommitment(id: string) {
+    const nextState: FinanceState = {
+      ...state,
+      commitments: state.commitments.filter((c) => c.id !== id),
+    };
+    setState(nextState);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await deleteCommitmentFromCloud(user.uid, id);
+        await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+      } catch (err) {
+        console.error('Delete commitment failed:', err);
+      }
+    }
+  }
+
+  async function handleSaveExpense(expense: Expense, isNew: boolean) {
+    const nextExpenses = isNew
+      ? [expense, ...state.expenses]
+      : state.expenses.map((e) => (e.id === expense.id ? expense : e));
+    const nextState: FinanceState = { ...state, expenses: nextExpenses };
+    setState(nextState);
+
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertExpenseToCloud(user.uid, expense, isNew);
+        await syncSnapshotIfSignedIn(nextState, expense.monthKey);
+      } catch (err) {
+        console.error('Expense save failed:', err);
+      }
+    }
+  }
+
+  async function handleDeleteExpense(id: string) {
+    const target = state.expenses.find((e) => e.id === id);
+    const nextState: FinanceState = {
+      ...state,
+      expenses: state.expenses.filter((e) => e.id !== id),
+    };
+    setState(nextState);
+    if (user && cloudProfileExistsRef.current && target) {
+      try {
+        await deleteExpenseFromCloud(user.uid, id);
+        await syncSnapshotIfSignedIn(nextState, target.monthKey);
+      } catch (err) {
+        console.error('Expense delete failed:', err);
+      }
+    }
+  }
+
+  function handleResetAll() {
+    clearLocalState();
+    setState(createEmptyState());
+    setShowWizard(true);
+    setActiveView('dashboard');
+    showToast('Cleared local financial figures.');
+  }
+
+  async function handleSignIn() {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      console.error('Sign in cancelled or failed:', err);
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-blocked') {
+        setAuthError('Pop-up was blocked by your browser. Please allow pop-ups and try again.');
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError('Sign-in was cancelled. Click Continue with Google to try again.');
+      } else {
+        setAuthError('Could not sign in right now. Please try again.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function handleSignOut() {
+    try {
+      await signOutUser();
+      clearLocalState();
+      setState(createEmptyState());
+      setShowWizard(true);
+      setActiveView('dashboard');
+      showToast('Signed out.');
+    } catch (err) {
+      console.error('Sign out failed:', err);
+      showToast('Could not sign out right now.');
+    }
+  }
+
+  async function handleSyncNow() {
+    if (!user) return;
+    setSyncBusy(true);
+    try {
+      const cloudData = await fetchUserFinanceData(user.uid);
+      if (cloudData) {
+        cloudProfileExistsRef.current = true;
+        setState(cloudData);
+        showToast('Synced latest data from the cloud.');
+      } else if (stateRef.current.profile.onboardingCompleted) {
+        await seedFullStateToCloud(user.uid, stateRef.current);
+        cloudProfileExistsRef.current = true;
+        showToast('Backed up your budget to the cloud.');
+      }
+    } catch (err) {
+      console.error('Manual sync failed:', err);
+      showToast('Could not sync right now. Try again shortly.');
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function handleUpdatePreferences(patch: {
+    currency?: CurrencyCode;
+    monthlyIncome?: number;
+    sideIncome?: number;
+  }) {
+    const nextProfile: BudgetProfile = { ...state.profile, ...patch };
+    const nextState: FinanceState = { ...state, profile: nextProfile };
+    setState(nextState);
+    if (patch.currency) {
+      showToast(`Display currency updated to ${patch.currency}.`);
+    } else {
+      showToast('Monthly income updated.');
+    }
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await saveProfileToCloud(user.uid, nextProfile, true);
+        if (patch.monthlyIncome !== undefined || patch.sideIncome !== undefined) {
+          await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+        }
+      } catch (err) {
+        console.error('Preference sync failed:', err);
+      }
+    }
+  }
+
+  function handleExportData() {
+    try {
+      const payload = JSON.stringify(
+        {
+          app: 'BajetKu',
+          exportedAt: new Date().toISOString(),
+          ...state,
+        },
+        null,
+        2,
+      );
+      const blob = new Blob([payload], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `bajetku-backup-${currentMonthKey}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast('Downloaded JSON backup.');
+    } catch (err) {
+      console.error('Export failed:', err);
+      showToast('Could not export backup.');
+    }
+  }
+
+  if (!authReady) {
+    return (
+      <div
+        role="status"
+        aria-label="Checking your account"
+        className="min-h-screen bg-[var(--md-bg)] text-[var(--md-on-surface)] flex flex-col items-center justify-center gap-4"
+      >
+        <BrandMark className="h-12 w-12" />
+        <Loader2 className="h-5 w-5 animate-spin text-[var(--md-primary)]" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <SignInPage
+          busy={signingIn}
+          error={authError}
+          onSignIn={() => void handleSignIn()}
+        />
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[var(--md-on-surface)] px-5 py-2.5 text-xs font-semibold text-[var(--md-bg)] shadow-lg whitespace-nowrap"
+          >
+            {toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {showWizard ? (
+        <SetupWizard
+          initialProfile={state.profile}
+          initialCommitments={state.commitments}
+          currentMonthKey={currentMonthKey}
+          canCancel={state.profile.onboardingCompleted}
+          onCancel={() => setShowWizard(false)}
+          onLoadDemo={handleLoadDemo}
+          onComplete={handleCompleteWizard}
+        />
+      ) : (
+        <AppShell
+          activeView={activeView}
+          currentMonthKey={currentMonthKey}
+          user={user}
+          syncBusy={syncBusy}
+          onNavigate={setActiveView}
+          onShiftMonth={(delta) => setCurrentMonthKey((m) => shiftMonthKey(m, delta))}
+          onOpenSetup={() => setShowWizard(true)}
+          onSignOut={handleSignOut}
+        >
+          {activeView === 'dashboard' && (
+            <DashboardView
+              profile={state.profile}
+              currentMonthKey={currentMonthKey}
+              summary={summary}
+              commitments={state.commitments}
+              monthExpenses={monthExpenses}
+              monthlySeries={monthlySeries}
+              categoryAllocations={categoryAllocations}
+              savingsProjection={savingsProjection}
+              savingsGoals={state.savingsGoals}
+              onChangeStrategy={(s) => void handleChangeStrategy(s)}
+              onToggleCommitmentPaid={(id) => void handleToggleCommitmentPaid(id)}
+              onNavigate={setActiveView}
+              onEditSetup={() => setShowWizard(true)}
+            />
+          )}
+
+          {activeView === 'commitments' && (
+            <CommitmentsView
+              currency={state.profile.currency}
+              summary={summary}
+              commitments={state.commitments}
+              onSaveCommitment={(c, isNew) => void handleSaveCommitment(c, isNew)}
+              onTogglePaid={(id) => void handleToggleCommitmentPaid(id)}
+              onDeleteCommitment={(id) => void handleDeleteCommitment(id)}
+            />
+          )}
+
+          {activeView === 'spending' && (
+            <SpendingView
+              currency={state.profile.currency}
+              currentMonthKey={currentMonthKey}
+              summary={summary}
+              monthExpenses={monthExpenses}
+              onSaveExpense={(e, isNew) => void handleSaveExpense(e, isNew)}
+              onDeleteExpense={(id) => void handleDeleteExpense(id)}
+            />
+          )}
+
+          {activeView === 'plan' && (
+            <PlanView
+              profile={state.profile}
+              currentMonthKey={currentMonthKey}
+              summary={summary}
+              categoryAllocations={categoryAllocations}
+              savingsGoals={state.savingsGoals}
+              externalFunds={state.externalFunds ?? []}
+              onUpdateStrategy={(s, pct) => void handleChangeStrategy(s, pct)}
+              onSaveGoal={(g, isNew) => void handleSaveGoal(g, isNew)}
+              onDeleteGoal={(id) => void handleDeleteGoal(id)}
+              onContributeGoal={(id, delta) => void handleContributeGoal(id, delta)}
+              onAutoSplitGoals={() => void handleAutoSplitGoals()}
+              onSaveFund={(f, isNew) => void handleSaveExternalFund(f, isNew)}
+              onDeleteFund={(id) => void handleDeleteExternalFund(id)}
+              onAdjustFundBalance={(id, delta) => void handleAdjustExternalFundBalance(id, delta)}
+              onEditSetup={() => setShowWizard(true)}
+              onResetAll={handleResetAll}
+            />
+          )}
+
+          {activeView === 'settings' && (
+            <AccountSettingsView
+              user={user}
+              profile={state.profile}
+              syncBusy={syncBusy}
+              commitmentsCount={state.commitments.length}
+              expensesCount={state.expenses.length}
+              goalsCount={state.savingsGoals.length}
+              onBack={() => setActiveView('dashboard')}
+              onSignIn={() => void handleSignIn()}
+              onSignOut={() => void handleSignOut()}
+              onSyncNow={() => void handleSyncNow()}
+              onUpdatePreferences={(patch) => void handleUpdatePreferences(patch)}
+              onEditSetup={() => setShowWizard(true)}
+              onExportData={handleExportData}
+              onLoadDemo={handleLoadDemo}
+              onResetAll={handleResetAll}
+            />
+          )}
+        </AppShell>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[var(--md-on-surface)] px-5 py-2.5 text-xs font-semibold text-[var(--md-bg)] shadow-lg whitespace-nowrap"
+        >
+          {toast}
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ThemeProvider>
+        <ClearLedgerApp />
+      </ThemeProvider>
+    </ErrorBoundary>
+  );
+}

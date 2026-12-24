@@ -1,0 +1,433 @@
+import React, { useMemo, useState } from 'react';
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  COMMITMENT_CATEGORIES,
+  COMMITMENT_PRESETS,
+  CURRENCY_META,
+  type Commitment,
+  type CommitmentCategory,
+  type CurrencyCode,
+} from '../types/finance';
+import {
+  formatCurrency,
+  validateCommitmentInput,
+  type BudgetSummary,
+} from '../utils/budget';
+import { generateId } from '../data/demoData';
+
+interface CommitmentsViewProps {
+  currency: CurrencyCode;
+  summary: BudgetSummary;
+  commitments: Commitment[];
+  onSaveCommitment: (commitment: Commitment, isNew: boolean) => void;
+  onTogglePaid: (id: string) => void;
+  onDeleteCommitment: (id: string) => void;
+}
+
+export function CommitmentsView({
+  currency,
+  summary,
+  commitments,
+  onSaveCommitment,
+  onTogglePaid,
+  onDeleteCommitment,
+}: CommitmentsViewProps) {
+  const [name, setName] = useState('');
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState<CommitmentCategory>('housing');
+  const [dueDay, setDueDay] = useState('1');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filterStatus, setFilterStatus] = useState<'all' | 'unpaid' | 'paid'>('all');
+
+  const currencySymbol = CURRENCY_META[currency].symbol;
+
+  const filtered = useMemo(() => {
+    const base = [...commitments].sort((a, b) => a.dueDay - b.dueDay || a.name.localeCompare(b.name));
+    if (filterStatus === 'paid') return base.filter((c) => c.isPaid);
+    if (filterStatus === 'unpaid') return base.filter((c) => !c.isPaid);
+    return base;
+  }, [commitments, filterStatus]);
+
+  function resetForm() {
+    setName('');
+    setAmount('');
+    setCategory('housing');
+    setDueDay('1');
+    setEditingId(null);
+    setError(null);
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const amountVal = Number(amount);
+    const dueVal = Number(dueDay);
+    const err = validateCommitmentInput(name, amountVal, dueVal);
+    if (err) {
+      setError(err);
+      return;
+    }
+    const existing = editingId ? commitments.find((c) => c.id === editingId) : undefined;
+    const item: Commitment = {
+      id: existing ? existing.id : generateId('c'),
+      name: name.trim(),
+      amount: amountVal,
+      category,
+      dueDay: dueVal,
+      isPaid: existing ? existing.isPaid : false,
+    };
+    onSaveCommitment(item, !existing);
+    resetForm();
+  }
+
+  function handleStartEdit(item: Commitment) {
+    setEditingId(item.id);
+    setName(item.name);
+    setAmount(String(item.amount));
+    setCategory(item.category);
+    setDueDay(String(item.dueDay));
+    setError(null);
+  }
+
+  function handleQuickPreset(preset: (typeof COMMITMENT_PRESETS)[number]) {
+    if (commitments.some((c) => c.name.toLowerCase() === preset.name.toLowerCase())) return;
+    const baseAmount =
+      summary.totalIncome > 0
+        ? Math.max(20, Math.round((summary.totalIncome * preset.suggestedRatio) / 10) * 10)
+        : 100;
+    onSaveCommitment(
+      {
+        id: generateId('c'),
+        name: preset.name,
+        amount: baseAmount,
+        category: preset.category,
+        dueDay: preset.dueDay,
+        isPaid: false,
+      },
+      true,
+    );
+  }
+
+  const ratioLabel =
+    summary.commitmentHealth === 'deficit'
+      ? 'Over income'
+      : summary.commitmentHealth === 'high'
+      ? 'High load (>70%)'
+      : summary.commitmentHealth === 'moderate'
+      ? 'Moderate (50–70%)'
+      : 'Healthy (≤50%)';
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <span className="meta-tag block">Fixed Monthly Bills</span>
+        <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
+          Commitments
+        </h1>
+      </div>
+
+      <section className="m3-card p-6 sm:p-7">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pb-5 border-b m3-divider">
+          <div>
+            <span className="meta-tag block">Total Monthly Commitments</span>
+            <p className="mt-1.5 font-num text-2xl sm:text-[26px] font-bold text-[var(--md-on-surface)]" data-testid="commitments-total">
+              {formatCurrency(summary.totalCommitments, currency)}
+            </p>
+          </div>
+          <div>
+            <span className="meta-tag block">Paid This Month</span>
+            <p className="mt-1.5 font-num text-2xl sm:text-[26px] font-bold text-[var(--md-primary)]">
+              {formatCurrency(summary.paidCommitments, currency)}
+            </p>
+          </div>
+          <div>
+            <span className="meta-tag block">Left After Commitments</span>
+            <p
+              className={`mt-1.5 font-num text-2xl sm:text-[26px] font-bold ${
+                summary.leftAfterCommitments < 0
+                  ? 'text-[var(--md-error)]'
+                  : 'text-[var(--md-on-surface)]'
+              }`}
+            >
+              {formatCurrency(summary.leftAfterCommitments, currency)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <div className="flex items-center justify-between text-xs mb-2">
+            <span className="text-[var(--md-on-surface-variant)]">
+              Commitment-to-income ratio:{' '}
+              <span className="font-num font-bold text-[var(--md-on-surface)]">
+                {Math.round(summary.commitmentRatio)}%
+              </span>
+            </span>
+            <span
+              className={`font-bold ${
+                summary.commitmentHealth === 'deficit'
+                  ? 'text-[var(--md-error)]'
+                  : summary.commitmentHealth === 'high'
+                  ? 'text-[var(--md-tertiary)]'
+                  : 'text-[var(--md-primary)]'
+              }`}
+            >
+              {ratioLabel}
+            </span>
+          </div>
+          <div className="h-3 w-full rounded-full bg-[var(--md-surface-high)] overflow-hidden flex items-center">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.min(100, summary.commitmentRatio)}%`,
+                backgroundColor:
+                  summary.commitmentHealth === 'deficit'
+                    ? 'var(--md-error)'
+                    : summary.commitmentHealth === 'high'
+                    ? 'var(--md-tertiary)'
+                    : 'var(--md-commit)',
+              }}
+            />
+            <span
+              aria-hidden="true"
+              className="ml-auto mr-1 h-1.5 w-1.5 rounded-full bg-[var(--md-commit)] shrink-0"
+            />
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="m3-card lg:col-span-5 p-6 sm:p-7 space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
+              {editingId ? 'Edit Commitment' : 'Add Commitment'}
+            </h2>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+                Cancel
+              </button>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="c-form-name" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+              Name
+            </label>
+            <input
+              id="c-form-name"
+              type="text"
+              placeholder="e.g. Gym Membership"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (error) setError(null);
+              }}
+              className="m3-input w-full min-h-[48px] px-4 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="c-form-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                Monthly amount ({currencySymbol})
+              </label>
+              <input
+                id="c-form-amount"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                placeholder="120"
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (error) setError(null);
+                }}
+                className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="c-form-due" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                Due day (1–31)
+              </label>
+              <input
+                id="c-form-due"
+                type="number"
+                min="1"
+                max="31"
+                value={dueDay}
+                onChange={(e) => setDueDay(e.target.value)}
+                className="m3-input w-full min-h-[48px] px-4 font-num text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="c-form-cat" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+              Category
+            </label>
+            <select
+              id="c-form-cat"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as CommitmentCategory)}
+              className="m3-input w-full min-h-[48px] px-4 text-sm"
+            >
+              {COMMITMENT_CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {error && (
+            <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="m3-btn-filled w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold cursor-pointer"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+            {editingId ? 'Save Changes' : 'Add Commitment'}
+          </button>
+
+          {!editingId && (
+            <div className="pt-4 border-t m3-divider">
+              <span className="meta-tag block mb-2.5">Quick add presets</span>
+              <div className="flex flex-wrap gap-2">
+                {COMMITMENT_PRESETS.map((preset) => {
+                  const exists = commitments.some(
+                    (c) => c.name.toLowerCase() === preset.name.toLowerCase(),
+                  );
+                  return (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      disabled={exists}
+                      onClick={() => handleQuickPreset(preset)}
+                      className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap ${
+                        exists
+                          ? 'bg-[var(--md-surface-high)] text-[var(--md-on-surface-variant)] opacity-55 cursor-default'
+                          : 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] hover:brightness-95 cursor-pointer'
+                      }`}
+                    >
+                      + {preset.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </form>
+
+        <section className="m3-card lg:col-span-7 p-6 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
+              Recurring Bills ({filtered.length})
+            </h2>
+            <div className="flex items-center gap-1">
+              {(['all', 'unpaid', 'paid'] as const).map((tab) => {
+                const active = filterStatus === tab;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setFilterStatus(tab)}
+                    className={`min-h-[34px] px-4 text-xs font-semibold capitalize transition-all cursor-pointer ${
+                      active
+                        ? 'rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                        : 'rounded-[10px] bg-[var(--md-surface-high)] text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)]'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {filtered.length === 0 ? (
+            <p className="py-10 text-center text-sm text-[var(--md-on-surface-variant)]">
+              No commitments match this filter.
+            </p>
+          ) : (
+            <ul className="m3-divide-soft" data-testid="commitments-list">
+              {filtered.map((item) => {
+                const catLabel =
+                  COMMITMENT_CATEGORIES.find((c) => c.id === item.category)?.label ?? 'Other';
+                return (
+                  <li key={item.id} className="flex items-center justify-between gap-3 py-3.5">
+                    <button
+                      type="button"
+                      aria-label={
+                        item.isPaid ? `Mark ${item.name} unpaid` : `Mark ${item.name} paid`
+                      }
+                      onClick={() => onTogglePaid(item.id)}
+                      className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <span
+                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-all ${
+                          item.isPaid
+                            ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                            : 'border-2 border-[var(--md-outline)] bg-transparent'
+                        }`}
+                      >
+                        {item.isPaid && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                      </span>
+                      <div className="min-w-0">
+                        <p
+                          className={`text-sm font-semibold truncate ${
+                            item.isPaid
+                              ? 'text-[var(--md-on-surface-variant)] line-through opacity-75'
+                              : 'text-[var(--md-on-surface)]'
+                          }`}
+                        >
+                          {item.name}
+                        </p>
+                        <p className="text-xs text-[var(--md-on-surface-variant)]">
+                          {catLabel} · Due day {item.dueDay} · {item.isPaid ? 'Paid' : 'Unpaid'}
+                        </p>
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-num text-sm font-bold text-[var(--md-on-surface)] mr-1">
+                        {formatCurrency(item.amount, currency)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${item.name}`}
+                        onClick={() => handleStartEdit(item)}
+                        className="m3-icon-btn h-[36px] w-[36px] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${item.name}`}
+                        onClick={() => onDeleteCommitment(item.id)}
+                        className="m3-icon-btn h-[36px] w-[36px] inline-flex items-center justify-center hover:!bg-[var(--md-error-container)] hover:!text-[var(--md-on-error-container)] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

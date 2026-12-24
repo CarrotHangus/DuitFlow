@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BajetKu — Monthly Financial Tracker</title>
+    <meta name="description" content="Personal financial tracker to set monthly income, manage commitments, get smart spending and savings suggestions, and track monthly charts." />
+    <meta property="og:title" content="BajetKu — Monthly Financial Tracker" />
+    <meta property="og:description" content="Personal financial tracker to set monthly income, manage commitments, get smart spending and savings suggestions, and track monthly charts." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,400..800,0..100&family=Roboto+Flex:opsz,wght@8..144,400..800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('clearledger_theme');
+          if (mode === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+          var color = localStorage.getItem('clearledger_palette');
+          var allowed = ['blue', 'green', 'violet', 'coral', 'teal', 'amber'];
+          document.documentElement.setAttribute(
+            'data-palette',
+            allowed.indexOf(color) !== -1 ? color : 'blue'
+          );
+        } catch (e) {
+          document.documentElement.setAttribute('data-palette', 'blue');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

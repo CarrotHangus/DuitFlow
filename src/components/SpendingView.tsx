@@ -1,0 +1,323 @@
+import React, { useMemo, useState } from 'react';
+import { Plus, Search, Trash2 } from 'lucide-react';
+import {
+  CURRENCY_META,
+  EXPENSE_CATEGORIES,
+  type CurrencyCode,
+  type Expense,
+  type ExpenseCategory,
+} from '../types/finance';
+import {
+  formatCurrency,
+  formatMonthLabel,
+  validateExpenseInput,
+  type BudgetSummary,
+} from '../utils/budget';
+import { generateId } from '../data/demoData';
+
+interface SpendingViewProps {
+  currency: CurrencyCode;
+  currentMonthKey: string;
+  summary: BudgetSummary;
+  monthExpenses: Expense[];
+  onSaveExpense: (expense: Expense, isNew: boolean) => void;
+  onDeleteExpense: (id: string) => void;
+}
+
+export function SpendingView({
+  currency,
+  currentMonthKey,
+  summary,
+  monthExpenses,
+  onSaveExpense,
+  onDeleteExpense,
+}: SpendingViewProps) {
+  const defaultDate = `${currentMonthKey}-15`;
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState<ExpenseCategory>('food');
+  const [date, setDate] = useState(defaultDate);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
+  const [error, setError] = useState<string | null>(null);
+
+  const currencySymbol = CURRENCY_META[currency].symbol;
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...monthExpenses]
+      .filter((e) => {
+        if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
+        if (q && !e.description.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  }, [monthExpenses, searchQuery, categoryFilter]);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const amountVal = Number(amount);
+    const err = validateExpenseInput(description, amountVal, date);
+    if (err) {
+      setError(err);
+      return;
+    }
+    const derivedMonthKey = date.slice(0, 7);
+    onSaveExpense(
+      {
+        id: generateId('e'),
+        description: description.trim(),
+        amount: amountVal,
+        category,
+        date,
+        monthKey: derivedMonthKey,
+      },
+      true,
+    );
+    setDescription('');
+    setAmount('');
+    setError(null);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)}</span>
+        <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
+          Spending Log
+        </h1>
+      </div>
+
+      <section className="m3-card p-6 sm:p-7">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pb-5 border-b m3-divider">
+          <div>
+            <span className="meta-tag block">Remaining Safe to Spend</span>
+            <p
+              data-testid="spending-remaining"
+              className={`mt-1.5 font-num text-2xl sm:text-[26px] font-bold ${
+                summary.remainingToSpend < 0
+                  ? 'text-[var(--md-error)]'
+                  : 'text-[var(--md-secondary)]'
+              }`}
+            >
+              {formatCurrency(summary.remainingToSpend, currency)}
+            </p>
+          </div>
+          <div>
+            <span className="meta-tag block">Total Spent This Month</span>
+            <p className="mt-1.5 font-num text-2xl sm:text-[26px] font-bold text-[var(--md-tertiary)]">
+              {formatCurrency(summary.actualSpent, currency)}
+            </p>
+          </div>
+          <div>
+            <span className="meta-tag block">Suggested Daily Limit</span>
+            <p className="mt-1.5 font-num text-2xl sm:text-[26px] font-bold text-[var(--md-primary)]">
+              {formatCurrency(summary.dailyAllowance, currency)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <div className="flex items-center justify-between text-xs mb-2">
+            <span className="text-[var(--md-on-surface-variant)]">
+              Budget used:{' '}
+              <span className="font-num font-bold text-[var(--md-on-surface)]">
+                {Math.round(summary.spendUtilizationPercent)}%
+              </span>
+            </span>
+            <span className="font-num text-[var(--md-on-surface-variant)]">
+              Target {formatCurrency(summary.suggestedSpending, currency)}
+            </span>
+          </div>
+          <div className="h-3 w-full rounded-full bg-[var(--md-surface-high)] overflow-hidden flex items-center">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.min(100, summary.spendUtilizationPercent)}%`,
+                backgroundColor:
+                  summary.actualSpent > summary.suggestedSpending && summary.suggestedSpending > 0
+                    ? 'var(--md-error)'
+                    : summary.spendUtilizationPercent > 80
+                    ? 'var(--md-tertiary)'
+                    : 'var(--md-primary)',
+              }}
+            />
+            <span
+              aria-hidden="true"
+              className="ml-auto mr-1 h-1.5 w-1.5 rounded-full bg-[var(--md-primary)] shrink-0"
+            />
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="m3-card lg:col-span-5 p-6 sm:p-7 space-y-4"
+        >
+          <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">Log Expense</h2>
+
+          <div>
+            <label htmlFor="e-desc" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+              Description
+            </label>
+            <input
+              id="e-desc"
+              type="text"
+              placeholder="e.g. Weekly groceries"
+              value={description}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (error) setError(null);
+              }}
+              className="m3-input w-full min-h-[48px] px-4 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="e-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                Amount ({currencySymbol})
+              </label>
+              <input
+                id="e-amount"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                placeholder="45.00"
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (error) setError(null);
+                }}
+                className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="e-date" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                Date
+              </label>
+              <input
+                id="e-date"
+                type="date"
+                value={date}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  if (error) setError(null);
+                }}
+                className="m3-input w-full min-h-[48px] px-4 font-num text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="e-cat" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+              Category
+            </label>
+            <select
+              id="e-cat"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
+              className="m3-input w-full min-h-[48px] px-4 text-sm"
+            >
+              {EXPENSE_CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {error && (
+            <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="m3-btn-filled w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold cursor-pointer"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+            Add Expense
+          </button>
+        </form>
+
+        <section className="m3-card lg:col-span-7 p-6 sm:p-7">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
+              Transactions ({filtered.length})
+            </h2>
+            <div className="flex items-center gap-2.5">
+              <div className="relative flex-1 sm:w-44">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--md-on-surface-variant)]" />
+                <input
+                  type="search"
+                  aria-label="Search expenses"
+                  placeholder="Search..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="m3-input w-full min-h-[40px] !rounded-full pl-9 pr-3.5 text-xs"
+                />
+              </div>
+              <select
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as 'all' | ExpenseCategory)}
+                className="m3-input min-h-[40px] !rounded-full px-3.5 text-xs"
+              >
+                <option value="all">All categories</option>
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {filtered.length === 0 ? (
+            <p className="py-10 text-center text-sm text-[var(--md-on-surface-variant)]">
+              {monthExpenses.length === 0
+                ? 'No spending logged yet for this month.'
+                : 'No expenses match your search.'}
+            </p>
+          ) : (
+            <ul className="m3-divide-soft" data-testid="expenses-list">
+              {filtered.map((exp) => {
+                const cat = EXPENSE_CATEGORIES.find((c) => c.id === exp.category);
+                return (
+                  <li key={exp.id} className="flex items-center justify-between gap-3 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[var(--md-on-surface)] truncate">
+                        {exp.description}
+                      </p>
+                      <p className="text-xs text-[var(--md-on-surface-variant)]">
+                        {cat?.label ?? 'Other'} · {exp.date}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-num text-sm font-bold text-[var(--md-tertiary)]">
+                        -{formatCurrency(exp.amount, currency)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${exp.description}`}
+                        onClick={() => onDeleteExpense(exp.id)}
+                        className="m3-icon-btn h-[36px] w-[36px] inline-flex items-center justify-center hover:!bg-[var(--md-error-container)] hover:!text-[var(--md-on-error-container)] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

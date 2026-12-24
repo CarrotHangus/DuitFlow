@@ -1,0 +1,732 @@
+import {
+  BudgetProfile,
+  Commitment,
+  CURRENCY_META,
+  CurrencyCode,
+  EXPENSE_CATEGORIES,
+  Expense,
+  ExpenseCategory,
+  ExternalFund,
+  ExternalFundCategory,
+  MonthlySnapshot,
+  SavingsGoal,
+  StrategyId,
+  VALIDATION_LIMITS,
+} from '../types/finance';
+
+export interface StrategySuggestion {
+  id: Exclude<StrategyId, 'custom'>;
+  name: string;
+  tagline: string;
+  spendingRatio: number; // share of leftover after commitments
+  savingsRatio: number; // share of leftover after commitments
+  recommendedSpending: number;
+  recommendedSavings: number;
+  dailyAllowance: number;
+  weeklyAllowance: number;
+  savingsRateOfIncome: number;
+  isRecommended?: boolean;
+}
+
+export interface BudgetSummary {
+  totalIncome: number;
+  totalCommitments: number;
+  paidCommitments: number;
+  unpaidCommitments: number;
+  commitmentRatio: number; // 0..100+
+  commitmentHealth: 'healthy' | 'moderate' | 'high' | 'deficit';
+  leftAfterCommitments: number;
+  spendingRatio: number;
+  savingsRatio: number;
+  suggestedSpending: number;
+  suggestedSavings: number;
+  dailyAllowance: number;
+  weeklyAllowance: number;
+  actualSpent: number;
+  remainingToSpend: number;
+  projectedSavings: number; // leftover - actualSpent
+  actualSavingsRate: number; // % of income based on actual spend so far
+  targetSavingsRate: number; // % of income based on suggestedSavings
+  spendUtilizationPercent: number;
+  emergencyFundTarget: number; // 6x commitments (or 3x income if commitments == 0)
+  emergencyFundMonthsAway: number | null;
+  goalMonthsAway: number | null;
+}
+
+export interface CategoryBudgetAllocation {
+  category: ExpenseCategory;
+  label: string;
+  color: string;
+  suggestedAmount: number;
+  actualAmount: number;
+  percentUsed: number;
+}
+
+export interface MonthlyChartPoint {
+  monthKey: string;
+  label: string;
+  income: number;
+  commitments: number;
+  spending: number;
+  savings: number;
+}
+
+export interface ProjectionPoint {
+  monthLabel: string;
+  projectedTotal: number;
+  baselineTotal: number;
+}
+
+export const STRATEGY_DEFINITIONS: {
+  id: Exclude<StrategyId, 'custom'>;
+  name: string;
+  tagline: string;
+  spendingRatio: number;
+  savingsRatio: number;
+  isRecommended?: boolean;
+}[] = [
+  {
+    id: 'balanced',
+    name: 'Balanced Split',
+    tagline: 'Half to everyday spending, half straight to savings.',
+    spendingRatio: 0.5,
+    savingsRatio: 0.5,
+    isRecommended: true,
+  },
+  {
+    id: 'saver',
+    name: 'Wealth Builder',
+    tagline: 'Tighter lifestyle budget to grow savings faster.',
+    spendingRatio: 0.35,
+    savingsRatio: 0.65,
+  },
+  {
+    id: 'flexible',
+    name: 'Comfort First',
+    tagline: 'More breathing room for dining, travel, and life.',
+    spendingRatio: 0.65,
+    savingsRatio: 0.35,
+  },
+];
+
+export function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function getDaysInMonth(monthKey: string): number {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return 30;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  return new Date(year, month, 0).getDate();
+}
+
+export function formatMonthLabel(monthKey: string, includeYear = false): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    ...(includeYear ? { year: 'numeric' } : {}),
+  });
+}
+
+export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1 + deltaMonths, 1);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+export function formatCurrency(amount: number, currency: CurrencyCode, compact = false): string {
+  const meta = CURRENCY_META[currency] || CURRENCY_META.USD;
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? '-' : '';
+  if (compact && abs >= 1000) {
+    const k = abs / 1000;
+    const formatted = k >= 100 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, '');
+    return `${sign}${meta.symbol}${formatted}k`;
+  }
+  const hasCents = Math.abs(abs - Math.round(abs)) >= 0.005;
+  const numStr = abs.toLocaleString(meta.locale, {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
+  });
+  return `${sign}${meta.symbol}${numStr}`;
+}
+
+export function getStrategySplit(strategyId: StrategyId, customSpendingPercent: number): {
+  spendingRatio: number;
+  savingsRatio: number;
+} {
+  if (strategyId === 'custom') {
+    const pct = clamp(Math.round(customSpendingPercent), 0, 100);
+    return { spendingRatio: pct / 100, savingsRatio: (100 - pct) / 100 };
+  }
+  const def = STRATEGY_DEFINITIONS.find((s) => s.id === strategyId) ?? STRATEGY_DEFINITIONS[0];
+  return { spendingRatio: def.spendingRatio, savingsRatio: def.savingsRatio };
+}
+
+export function buildStrategySuggestions(
+  totalIncome: number,
+  leftAfterCommitments: number,
+  monthKey: string,
+): StrategySuggestion[] {
+  const days = getDaysInMonth(monthKey);
+  const disposable = Math.max(0, leftAfterCommitments);
+
+  return STRATEGY_DEFINITIONS.map((def) => {
+    const recommendedSpending = roundMoney(disposable * def.spendingRatio);
+    const recommendedSavings = roundMoney(disposable - recommendedSpending);
+    const dailyAllowance = roundMoney(recommendedSpending / days);
+    const weeklyAllowance = roundMoney(recommendedSpending / (days / 7));
+    const savingsRateOfIncome =
+      totalIncome > 0 ? roundMoney((recommendedSavings / totalIncome) * 100) : 0;
+
+    return {
+      ...def,
+      recommendedSpending,
+      recommendedSavings,
+      dailyAllowance,
+      weeklyAllowance,
+      savingsRateOfIncome,
+    };
+  });
+}
+
+export function getCommitmentHealth(
+  commitmentRatio: number,
+  leftAfterCommitments: number,
+): BudgetSummary['commitmentHealth'] {
+  if (leftAfterCommitments < 0) return 'deficit';
+  if (commitmentRatio <= 50) return 'healthy';
+  if (commitmentRatio <= 70) return 'moderate';
+  return 'high';
+}
+
+export function calculateBudgetSummary(
+  profile: BudgetProfile,
+  commitments: Commitment[],
+  monthExpenses: Expense[],
+  monthKey: string,
+): BudgetSummary {
+  const days = getDaysInMonth(monthKey);
+  const totalIncome = roundMoney(Math.max(0, profile.monthlyIncome) + Math.max(0, profile.sideIncome));
+  const totalCommitments = roundMoney(commitments.reduce((sum, item) => sum + Math.max(0, item.amount), 0));
+  const paidCommitments = roundMoney(
+    commitments.filter((c) => c.isPaid).reduce((sum, item) => sum + Math.max(0, item.amount), 0),
+  );
+  const unpaidCommitments = roundMoney(Math.max(0, totalCommitments - paidCommitments));
+  const leftAfterCommitments = roundMoney(totalIncome - totalCommitments);
+  const commitmentRatio = totalIncome > 0 ? roundMoney((totalCommitments / totalIncome) * 100) : totalCommitments > 0 ? 100 : 0;
+  const commitmentHealth = getCommitmentHealth(commitmentRatio, leftAfterCommitments);
+
+  const { spendingRatio, savingsRatio } = getStrategySplit(profile.strategyId, profile.customSpendingPercent);
+  const disposable = Math.max(0, leftAfterCommitments);
+  const suggestedSpending = roundMoney(disposable * spendingRatio);
+  const suggestedSavings = roundMoney(disposable - suggestedSpending);
+  const dailyAllowance = roundMoney(suggestedSpending / days);
+  const weeklyAllowance = roundMoney(suggestedSpending / (days / 7));
+
+  const actualSpent = roundMoney(monthExpenses.reduce((sum, exp) => sum + Math.max(0, exp.amount), 0));
+  const remainingToSpend = roundMoney(suggestedSpending - actualSpent);
+  const projectedSavings = roundMoney(leftAfterCommitments - actualSpent);
+  const actualSavingsRate = totalIncome > 0 ? roundMoney((projectedSavings / totalIncome) * 100) : 0;
+  const targetSavingsRate = totalIncome > 0 ? roundMoney((suggestedSavings / totalIncome) * 100) : 0;
+  const spendUtilizationPercent =
+    suggestedSpending > 0 ? roundMoney((actualSpent / suggestedSpending) * 100) : actualSpent > 0 ? 100 : 0;
+
+  const emergencyFundTarget = roundMoney(
+    totalCommitments > 0 ? totalCommitments * 6 : totalIncome * 3,
+  );
+  const emergencyGap = Math.max(0, emergencyFundTarget - Math.max(0, profile.currentSavings));
+  const emergencyFundMonthsAway =
+    emergencyGap === 0
+      ? 0
+      : suggestedSavings > 0
+      ? Math.ceil(emergencyGap / suggestedSavings)
+      : null;
+
+  const goalGap = Math.max(0, Math.max(0, profile.savingsGoalTarget) - Math.max(0, profile.currentSavings));
+  const goalMonthsAway =
+    profile.savingsGoalTarget <= 0
+      ? null
+      : goalGap === 0
+      ? 0
+      : suggestedSavings > 0
+      ? Math.ceil(goalGap / suggestedSavings)
+      : null;
+
+  return {
+    totalIncome,
+    totalCommitments,
+    paidCommitments,
+    unpaidCommitments,
+    commitmentRatio,
+    commitmentHealth,
+    leftAfterCommitments,
+    spendingRatio,
+    savingsRatio,
+    suggestedSpending,
+    suggestedSavings,
+    dailyAllowance,
+    weeklyAllowance,
+    actualSpent,
+    remainingToSpend,
+    projectedSavings,
+    actualSavingsRate,
+    targetSavingsRate,
+    spendUtilizationPercent,
+    emergencyFundTarget,
+    emergencyFundMonthsAway,
+    goalMonthsAway,
+  };
+}
+
+export function buildCategoryAllocations(
+  suggestedSpending: number,
+  monthExpenses: Expense[],
+): CategoryBudgetAllocation[] {
+  const actualByCategory = new Map<ExpenseCategory, number>();
+  for (const exp of monthExpenses) {
+    actualByCategory.set(exp.category, roundMoney((actualByCategory.get(exp.category) ?? 0) + exp.amount));
+  }
+
+  return EXPENSE_CATEGORIES.map((cat) => {
+    const suggestedAmount = roundMoney(Math.max(0, suggestedSpending) * cat.suggestedShare);
+    const actualAmount = roundMoney(actualByCategory.get(cat.id) ?? 0);
+    const percentUsed = suggestedAmount > 0 ? roundMoney((actualAmount / suggestedAmount) * 100) : actualAmount > 0 ? 100 : 0;
+    return {
+      category: cat.id,
+      label: cat.label,
+      color: cat.color,
+      suggestedAmount,
+      actualAmount,
+      percentUsed,
+    };
+  });
+}
+
+export function buildMonthlyChartSeries(
+  snapshots: MonthlySnapshot[],
+  currentMonthKey: string,
+  liveSummary: BudgetSummary,
+  monthsBack = 6,
+): MonthlyChartPoint[] {
+  const byMonth = new Map<string, MonthlySnapshot>();
+  for (const snap of snapshots) {
+    byMonth.set(snap.monthKey, snap);
+  }
+
+  const points: MonthlyChartPoint[] = [];
+  for (let i = monthsBack - 1; i >= 0; i -= 1) {
+    const mk = shiftMonthKey(currentMonthKey, -i);
+    if (mk === currentMonthKey) {
+      points.push({
+        monthKey: mk,
+        label: formatMonthLabel(mk),
+        income: liveSummary.totalIncome,
+        commitments: liveSummary.totalCommitments,
+        spending: liveSummary.actualSpent,
+        savings: liveSummary.projectedSavings,
+      });
+    } else {
+      const snap = byMonth.get(mk);
+      points.push({
+        monthKey: mk,
+        label: formatMonthLabel(mk),
+        income: snap ? roundMoney(snap.income) : 0,
+        commitments: snap ? roundMoney(snap.commitmentsTotal) : 0,
+        spending: snap ? roundMoney(snap.spendingTotal) : 0,
+        savings: snap ? roundMoney(snap.savingsActual) : 0,
+      });
+    }
+  }
+  return points;
+}
+
+export function buildSavingsProjection(
+  currentSavings: number,
+  monthlySavings: number,
+  startMonthKey: string,
+  months = 12,
+): ProjectionPoint[] {
+  const safeStart = Math.max(0, currentSavings);
+  const safeMonthly = Math.max(0, monthlySavings);
+  const points: ProjectionPoint[] = [];
+
+  for (let i = 0; i <= months; i += 1) {
+    const mk = shiftMonthKey(startMonthKey, i);
+    points.push({
+      monthLabel: formatMonthLabel(mk),
+      projectedTotal: roundMoney(safeStart + safeMonthly * i),
+      baselineTotal: roundMoney(safeStart),
+    });
+  }
+  return points;
+}
+
+export function sanitizeString(value: string, maxLength: number): string {
+  return value.trim().slice(0, maxLength);
+}
+
+export function validateIncomeStep(primaryIncome: number, sideIncome: number): string | null {
+  if (!Number.isFinite(primaryIncome) || primaryIncome <= 0) {
+    return 'Enter a monthly take-home income greater than 0.';
+  }
+  if (primaryIncome > VALIDATION_LIMITS.maxIncome) {
+    return 'Primary income exceeds the supported maximum.';
+  }
+  if (!Number.isFinite(sideIncome) || sideIncome < 0) {
+    return 'Side income must be 0 or greater.';
+  }
+  if (sideIncome > VALIDATION_LIMITS.maxIncome) {
+    return 'Side income exceeds the supported maximum.';
+  }
+  return null;
+}
+
+export function validateCommitmentInput(name: string, amount: number, dueDay: number): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Enter a name for this commitment.';
+  if (trimmed.length > VALIDATION_LIMITS.maxNameLength) {
+    return `Name must be ${VALIDATION_LIMITS.maxNameLength} characters or fewer.`;
+  }
+  if (!Number.isFinite(amount) || amount <= 0) return 'Enter an amount greater than 0.';
+  if (amount > VALIDATION_LIMITS.maxAmount) return 'Amount exceeds the supported maximum.';
+  if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return 'Due day must be between 1 and 31.';
+  return null;
+}
+
+export function validateExpenseInput(description: string, amount: number, date: string): string | null {
+  const trimmed = description.trim();
+  if (!trimmed) return 'Enter a short description for this expense.';
+  if (trimmed.length > VALIDATION_LIMITS.maxDescriptionLength) {
+    return `Description must be ${VALIDATION_LIMITS.maxDescriptionLength} characters or fewer.`;
+  }
+  if (!Number.isFinite(amount) || amount <= 0) return 'Enter an amount greater than 0.';
+  if (amount > VALIDATION_LIMITS.maxAmount) return 'Amount exceeds the supported maximum.';
+  if (!VALIDATION_LIMITS.dateKeyPattern.test(date)) return 'Pick a valid date.';
+  return null;
+}
+
+export function getHealthGuidance(summary: BudgetSummary, currency: CurrencyCode): {
+  headline: string;
+  detail: string;
+} {
+  if (summary.leftAfterCommitments < 0) {
+    return {
+      headline: 'Commitments exceed monthly income',
+      detail: `You are short by ${formatCurrency(Math.abs(summary.leftAfterCommitments), currency)} before any variable spending. Review fixed bills or add extra income.`,
+    };
+  }
+  if (summary.commitmentHealth === 'high') {
+    return {
+      headline: 'Fixed bills take most of your income',
+      detail: `${summary.commitmentRatio}% goes to commitments. Keep daily spending under ${formatCurrency(summary.dailyAllowance, currency)} to protect your savings goal.`,
+    };
+  }
+  if (summary.actualSpent > summary.suggestedSpending && summary.suggestedSpending > 0) {
+    return {
+      headline: 'Spending is above your suggested limit',
+      detail: `You are ${formatCurrency(summary.actualSpent - summary.suggestedSpending, currency)} over your spending target. Every extra dollar saved stays in your ${formatCurrency(Math.max(0, summary.projectedSavings), currency)} net surplus.`,
+    };
+  }
+  return {
+    headline: 'Your monthly cashflow is healthy',
+    detail: `You can comfortably spend ${formatCurrency(summary.dailyAllowance, currency)} per day and still save ${formatCurrency(summary.suggestedSavings, currency)} (${Math.round(summary.targetSavingsRate)}% planned savings rate).`,
+  };
+}
+
+export interface GoalProgress {
+  percent: number;
+  remaining: number;
+  isCompleted: boolean;
+  monthsAway: number | null;
+  projectedMonthLabel: string | null;
+}
+
+export interface SavingsGoalsSummary {
+  totalSaved: number;
+  totalTarget: number;
+  totalRemaining: number;
+  overallPercent: number;
+  totalMonthlyAllocated: number;
+  unallocatedMonthly: number;
+  isOverAllocated: boolean;
+  activeGoalsCount: number;
+  completedGoalsCount: number;
+}
+
+export function getEffectiveCurrentSavings(
+  profile: BudgetProfile,
+  goals: SavingsGoal[],
+): number {
+  if (goals.length === 0) return roundMoney(Math.max(0, profile.currentSavings));
+  return roundMoney(goals.reduce((sum, g) => sum + Math.max(0, g.currentAmount), 0));
+}
+
+export function sortSavingsGoals(goals: SavingsGoal[]): SavingsGoal[] {
+  return [...goals].sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+}
+
+export function calculateGoalProgress(
+  goal: SavingsGoal,
+  currentMonthKey: string,
+): GoalProgress {
+  const safeTarget = Math.max(0, goal.targetAmount);
+  const safeCurrent = Math.max(0, goal.currentAmount);
+  const remaining = roundMoney(Math.max(0, safeTarget - safeCurrent));
+  const isCompleted = safeTarget > 0 && remaining === 0;
+  const percent =
+    safeTarget > 0 ? Math.min(100, Math.round((safeCurrent / safeTarget) * 100)) : 0;
+
+  let monthsAway: number | null = null;
+  let projectedMonthLabel: string | null = null;
+  if (isCompleted) {
+    monthsAway = 0;
+  } else if (safeTarget > 0 && goal.monthlyAllocation > 0) {
+    monthsAway = Math.ceil(remaining / goal.monthlyAllocation);
+    projectedMonthLabel = formatMonthLabel(shiftMonthKey(currentMonthKey, monthsAway), true);
+  }
+
+  return {
+    percent,
+    remaining,
+    isCompleted,
+    monthsAway,
+    projectedMonthLabel,
+  };
+}
+
+export function summarizeSavingsGoals(
+  goals: SavingsGoal[],
+  monthlySavingsAvailable: number,
+): SavingsGoalsSummary {
+  const totalSaved = roundMoney(goals.reduce((sum, g) => sum + Math.max(0, g.currentAmount), 0));
+  const totalTarget = roundMoney(goals.reduce((sum, g) => sum + Math.max(0, g.targetAmount), 0));
+  const totalRemaining = roundMoney(
+    goals.reduce((sum, g) => sum + Math.max(0, g.targetAmount - g.currentAmount), 0),
+  );
+  const overallPercent =
+    totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+  const totalMonthlyAllocated = roundMoney(
+    goals.reduce((sum, g) => sum + Math.max(0, g.monthlyAllocation), 0),
+  );
+  const safeAvailable = Math.max(0, roundMoney(monthlySavingsAvailable));
+  const unallocatedMonthly = roundMoney(safeAvailable - totalMonthlyAllocated);
+  const completedGoalsCount = goals.filter(
+    (g) => g.targetAmount > 0 && g.currentAmount >= g.targetAmount,
+  ).length;
+
+  return {
+    totalSaved,
+    totalTarget,
+    totalRemaining,
+    overallPercent,
+    totalMonthlyAllocated,
+    unallocatedMonthly,
+    isOverAllocated: totalMonthlyAllocated > safeAvailable + 0.005,
+    activeGoalsCount: goals.length - completedGoalsCount,
+    completedGoalsCount,
+  };
+}
+
+export function autoAllocateMonthlySavings(
+  goals: SavingsGoal[],
+  monthlySavingsAvailable: number,
+): SavingsGoal[] {
+  const safeAvailable = Math.max(0, Math.floor(roundMoney(monthlySavingsAvailable)));
+  const activeIndices: number[] = [];
+  goals.forEach((g, idx) => {
+    if (g.targetAmount > g.currentAmount) activeIndices.push(idx);
+  });
+
+  if (activeIndices.length === 0) {
+    return goals.map((g) => ({ ...g, monthlyAllocation: 0 }));
+  }
+
+  const baseShare = Math.floor(safeAvailable / activeIndices.length);
+  let remainder = safeAvailable - baseShare * activeIndices.length;
+
+  // Assign baseShare to all active goals, and distribute remainder starting from highest priority
+  const orderedActive = [...activeIndices].sort(
+    (a, b) => goals[a].priority - goals[b].priority,
+  );
+  const allocationByIndex = new Map<number, number>();
+  for (const idx of orderedActive) {
+    const bonus = remainder > 0 ? 1 : 0;
+    remainder -= bonus;
+    allocationByIndex.set(idx, baseShare + bonus);
+  }
+
+  return goals.map((g, idx) => ({
+    ...g,
+    monthlyAllocation: allocationByIndex.get(idx) ?? 0,
+  }));
+}
+
+export function validateSavingsGoalInput(input: {
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  monthlyAllocation: number;
+  targetDate?: string;
+}): string | null {
+  const trimmed = input.name.trim();
+  if (!trimmed) return 'Enter a name for this savings goal.';
+  if (trimmed.length > VALIDATION_LIMITS.maxNameLength) {
+    return `Goal name must be ${VALIDATION_LIMITS.maxNameLength} characters or fewer.`;
+  }
+  if (!Number.isFinite(input.targetAmount) || input.targetAmount <= 0) {
+    return 'Enter a target amount greater than 0.';
+  }
+  if (input.targetAmount > VALIDATION_LIMITS.maxSavings) {
+    return 'Target amount exceeds the supported maximum.';
+  }
+  if (!Number.isFinite(input.currentAmount) || input.currentAmount < 0) {
+    return 'Current saved amount must be 0 or greater.';
+  }
+  if (input.currentAmount > VALIDATION_LIMITS.maxSavings) {
+    return 'Current saved amount exceeds the supported maximum.';
+  }
+  if (!Number.isFinite(input.monthlyAllocation) || input.monthlyAllocation < 0) {
+    return 'Monthly contribution must be 0 or greater.';
+  }
+  if (input.monthlyAllocation > VALIDATION_LIMITS.maxIncome) {
+    return 'Monthly contribution exceeds the supported maximum.';
+  }
+  if (input.targetDate && !VALIDATION_LIMITS.dateKeyPattern.test(input.targetDate)) {
+    return 'Pick a valid target date or leave it blank.';
+  }
+  return null;
+}
+
+export function migrateLegacyGoalIfNeeded(
+  profile: BudgetProfile,
+  goals: SavingsGoal[],
+): SavingsGoal[] {
+  if (goals.length > 0) return goals;
+  if (profile.savingsGoalTarget <= 0 && profile.currentSavings <= 0) return [];
+  const name = profile.savingsGoalName.trim() || 'Emergency Fund';
+  const targetAmount = Math.max(profile.savingsGoalTarget, profile.currentSavings, 1);
+  return [
+    {
+      id: 'g_primary_legacy',
+      name,
+      targetAmount,
+      currentAmount: Math.max(0, profile.currentSavings),
+      monthlyAllocation: 0,
+      category: name.toLowerCase().includes('emergency')
+        ? 'emergency'
+        : name.toLowerCase().includes('home') || name.toLowerCase().includes('house')
+        ? 'home'
+        : 'other',
+      targetDate: '',
+      priority: 1,
+    },
+  ];
+}
+
+export function syncProfileFromGoals(
+  profile: BudgetProfile,
+  goals: SavingsGoal[],
+): BudgetProfile {
+  if (goals.length === 0) return profile;
+  const sorted = sortSavingsGoals(goals);
+  const topGoal = sorted[0];
+  return {
+    ...profile,
+    currentSavings: getEffectiveCurrentSavings(profile, goals),
+    savingsGoalName: topGoal.name,
+    savingsGoalTarget: topGoal.targetAmount,
+  };
+}
+
+export interface ExternalFundsSummary {
+  totalBalance: number;
+  estimatedAnnualDividend: number;
+  count: number;
+  weightedReturnRate: number;
+  byCategory: { category: ExternalFundCategory; total: number; sharePercent: number }[];
+}
+
+export function summarizeExternalFunds(funds: ExternalFund[]): ExternalFundsSummary {
+  const totalBalance = roundMoney(
+    funds.reduce((sum, f) => sum + Math.max(0, Number.isFinite(f.balance) ? f.balance : 0), 0),
+  );
+  const estimatedAnnualDividend = roundMoney(
+    funds.reduce((sum, f) => {
+      const bal = Math.max(0, Number.isFinite(f.balance) ? f.balance : 0);
+      const rate = clamp(Number.isFinite(f.annualReturnRate) ? f.annualReturnRate : 0, 0, VALIDATION_LIMITS.maxAnnualReturnRate);
+      return sum + (bal * rate) / 100;
+    }, 0),
+  );
+  const weightedReturnRate =
+    totalBalance > 0 ? roundMoney((estimatedAnnualDividend / totalBalance) * 100) : 0;
+
+  const totalsMap = new Map<ExternalFundCategory, number>();
+  for (const fund of funds) {
+    const bal = Math.max(0, Number.isFinite(fund.balance) ? fund.balance : 0);
+    totalsMap.set(fund.category, roundMoney((totalsMap.get(fund.category) ?? 0) + bal));
+  }
+
+  const byCategory = Array.from(totalsMap.entries())
+    .map(([category, total]) => ({
+      category,
+      total,
+      sharePercent: totalBalance > 0 ? roundMoney((total / totalBalance) * 100) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  return {
+    totalBalance,
+    estimatedAnnualDividend,
+    count: funds.length,
+    weightedReturnRate,
+    byCategory,
+  };
+}
+
+export function validateExternalFundInput(input: {
+  name: string;
+  institution?: string;
+  balance: number;
+  annualReturnRate: number;
+  note?: string;
+}): string | null {
+  const trimmedName = input.name.trim();
+  if (!trimmedName) return 'Enter a name for this saving fund.';
+  if (trimmedName.length > VALIDATION_LIMITS.maxNameLength) {
+    return `Fund name must be ${VALIDATION_LIMITS.maxNameLength} characters or fewer.`;
+  }
+  if (input.institution && input.institution.trim().length > VALIDATION_LIMITS.maxNameLength) {
+    return `Institution name must be ${VALIDATION_LIMITS.maxNameLength} characters or fewer.`;
+  }
+  if (!Number.isFinite(input.balance) || input.balance < 0) {
+    return 'Balance must be 0 or greater.';
+  }
+  if (input.balance > VALIDATION_LIMITS.maxSavings) {
+    return 'Balance exceeds the supported maximum.';
+  }
+  if (
+    !Number.isFinite(input.annualReturnRate) ||
+    input.annualReturnRate < 0 ||
+    input.annualReturnRate > VALIDATION_LIMITS.maxAnnualReturnRate
+  ) {
+    return `Expected return rate must be between 0% and ${VALIDATION_LIMITS.maxAnnualReturnRate}%.`;
+  }
+  if (input.note && input.note.trim().length > VALIDATION_LIMITS.maxDescriptionLength) {
+    return `Note must be ${VALIDATION_LIMITS.maxDescriptionLength} characters or fewer.`;
+  }
+  return null;
+}
+
+

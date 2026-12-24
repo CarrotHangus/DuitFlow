@@ -1,0 +1,439 @@
+{
+  "entities": {
+    "BudgetProfile": {
+      "title": "BudgetProfile",
+      "description": "Private monthly income configuration, selected suggestion strategy, and savings goal for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "currency": {
+          "type": "string",
+          "description": "Preferred ISO currency code.",
+          "enum": ["MYR", "USD", "SGD", "GBP", "EUR"],
+          "maxLength": 3
+        },
+        "monthlyIncome": {
+          "type": "number",
+          "description": "Primary monthly net take-home income."
+        },
+        "sideIncome": {
+          "type": "number",
+          "description": "Optional recurring additional monthly income."
+        },
+        "strategyId": {
+          "type": "string",
+          "description": "Selected spending versus savings allocation strategy.",
+          "enum": ["balanced", "saver", "flexible", "custom"],
+          "maxLength": 16
+        },
+        "customSpendingPercent": {
+          "type": "number",
+          "description": "Percentage of leftover income allocated to variable spending when using custom strategy."
+        },
+        "currentSavings": {
+          "type": "number",
+          "description": "Existing cumulative savings baseline."
+        },
+        "savingsGoalName": {
+          "type": "string",
+          "description": "Label for the user's primary savings goal.",
+          "maxLength": 80
+        },
+        "savingsGoalTarget": {
+          "type": "number",
+          "description": "Target monetary amount for the primary savings goal."
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether the user completed the guided setup flow."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "currency",
+        "monthlyIncome",
+        "sideIncome",
+        "strategyId",
+        "customSpendingPercent",
+        "currentSavings",
+        "savingsGoalName",
+        "savingsGoalTarget",
+        "onboardingCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Commitment": {
+      "title": "Commitment",
+      "description": "Recurring fixed monthly bill or financial obligation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this commitment.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable name of the commitment.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number",
+          "description": "Monthly recurring amount (> 0)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Commitment category.",
+          "enum": [
+            "housing",
+            "transport",
+            "utilities",
+            "insurance",
+            "subscriptions",
+            "debt",
+            "education",
+            "family",
+            "other"
+          ],
+          "maxLength": 20
+        },
+        "dueDay": {
+          "type": "number",
+          "description": "Day of month when the commitment is due (1-31)."
+        },
+        "isPaid": {
+          "type": "boolean",
+          "description": "Whether this commitment has been paid in the current month."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "amount",
+        "category",
+        "dueDay",
+        "isPaid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Logged discretionary spending entry for a specific month.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this expense.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description of the expense.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number",
+          "description": "Expense monetary amount (> 0)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Discretionary spending category.",
+          "enum": [
+            "food",
+            "groceries",
+            "transport",
+            "lifestyle",
+            "health",
+            "shopping",
+            "other"
+          ],
+          "maxLength": 20
+        },
+        "date": {
+          "type": "string",
+          "description": "Date of expense in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Month key in YYYY-MM format for scoped queries.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "description",
+        "amount",
+        "category",
+        "date",
+        "monthKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlySnapshot": {
+      "title": "MonthlySnapshot",
+      "description": "Monthly cashflow rollup snapshot for historical monthly charts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this snapshot.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Month key in YYYY-MM format.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "income": {
+          "type": "number",
+          "description": "Total monthly income recorded for this month."
+        },
+        "commitmentsTotal": {
+          "type": "number",
+          "description": "Total fixed commitments recorded for this month."
+        },
+        "spendingTotal": {
+          "type": "number",
+          "description": "Total variable spending recorded for this month."
+        },
+        "savingsActual": {
+          "type": "number",
+          "description": "Net savings retained for this month."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "monthKey",
+        "income",
+        "commitmentsTotal",
+        "spendingTotal",
+        "savingsActual",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Individual savings goal with target amount, current saved balance, and planned monthly allocation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this savings goal.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the savings goal.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetAmount": {
+          "type": "number",
+          "description": "Target monetary amount (> 0)."
+        },
+        "currentAmount": {
+          "type": "number",
+          "description": "Amount already saved toward this goal (>= 0)."
+        },
+        "monthlyAllocation": {
+          "type": "number",
+          "description": "Planned monthly contribution toward this goal (>= 0)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Goal category.",
+          "enum": ["emergency", "home", "travel", "vehicle", "education", "investment", "tech", "other"],
+          "maxLength": 20
+        },
+        "targetDate": {
+          "type": "string",
+          "description": "Optional target date in YYYY-MM-DD format or empty string."
+        },
+        "priority": {
+          "type": "number",
+          "description": "Display and allocation priority (1 = highest)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "targetAmount",
+        "currentAmount",
+        "monthlyAllocation",
+        "category",
+        "targetDate",
+        "priority",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExternalFund": {
+      "title": "ExternalFund",
+      "description": "External saving fund balance such as ASB, Tabung Haji, EPF/KWSP, or fixed deposit tracked alongside goals.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this saving fund.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the external fund.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "institution": {
+          "type": "string",
+          "description": "Optional institution or provider name (e.g. ASNB, KWSP).",
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "description": "External fund category.",
+          "enum": ["asb", "tabung_haji", "epf", "fixed_deposit", "unit_trust", "bank", "other"],
+          "maxLength": 20
+        },
+        "balance": {
+          "type": "number",
+          "description": "Current balance held inside this fund (>= 0)."
+        },
+        "annualReturnRate": {
+          "type": "number",
+          "description": "Optional expected annual dividend or return rate percentage (0-100)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional short note about the fund.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "institution",
+        "category",
+        "balance",
+        "annualReturnRate",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/BudgetProfile" },
+      "description": "Stores each user's monthly income setup, strategy preference, and savings goal."
+    },
+    "/users/{userId}/commitments/{commitmentId}": {
+      "schema": { "$ref": "#/entities/Commitment" },
+      "description": "Stores recurring fixed monthly bills belonging to the user."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Stores individual discretionary spending entries logged by the user."
+    },
+    "/users/{userId}/monthlySnapshots/{monthKey}": {
+      "schema": { "$ref": "#/entities/MonthlySnapshot" },
+      "description": "Stores monthly cashflow summary snapshots for historical charts."
+    },
+    "/users/{userId}/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Stores multiple individual savings goals belonging to the user."
+    },
+    "/users/{userId}/externalFunds/{fundId}": {
+      "schema": { "$ref": "#/entities/ExternalFund" },
+      "description": "Stores external saving funds (ASB, Tabung Haji, EPF, Fixed Deposit, etc.) tracked by the user."
+    }
+  }
+}
