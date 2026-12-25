@@ -9,6 +9,7 @@ import type {
   Expense,
   ExternalFund,
   FinanceState,
+  InstallmentPlan,
   MonthlyIncome,
   MonthlySnapshot,
   SavingsGoal,
@@ -25,10 +26,13 @@ import {
   getCurrentMonthKey,
   getEffectiveCurrentSavings,
   migrateLegacyGoalIfNeeded,
+  resolveCommitmentsForMonth,
   resolveMonthIncome,
   roundMoney,
   shiftMonthKey,
   syncProfileFromGoals,
+  toggleCommitmentPaidMonths,
+  toggleInstallmentPaidMonths,
 } from './utils/budget';
 import {
   createDemoState,
@@ -43,17 +47,21 @@ import {
   deleteCommitmentFromCloud,
   deleteExpenseFromCloud,
   deleteExternalFundFromCloud,
+  deleteInstallmentFromCloud,
   deleteMonthlyIncomeFromCloud,
   deleteSavingsGoalFromCloud,
+  eraseAllUserDataFromCloud,
   fetchUserFinanceData,
   saveProfileToCloud,
   seedFullStateToCloud,
   signInWithGoogle,
   signOutUser,
   toggleCommitmentPaidInCloud,
+  toggleInstallmentPaidInCloud,
   upsertCommitmentToCloud,
   upsertExpenseToCloud,
   upsertExternalFundToCloud,
+  upsertInstallmentToCloud,
   upsertMonthlyIncomeToCloud,
   upsertMonthlySnapshotToCloud,
   upsertSavingsGoalToCloud,
@@ -168,15 +176,21 @@ function DuitFlowApp() {
     [state.expenses, currentMonthKey],
   );
 
+  const monthCommitments = useMemo(
+    () => resolveCommitmentsForMonth(state.commitments, currentMonthKey),
+    [state.commitments, currentMonthKey],
+  );
+
   const summary = useMemo(
     () =>
       calculateBudgetSummary(
         effectiveProfile,
-        state.commitments,
+        monthCommitments,
         monthExpenses,
         currentMonthKey,
+        state.installments ?? [],
       ),
-    [effectiveProfile, state.commitments, monthExpenses, currentMonthKey],
+    [effectiveProfile, monthCommitments, monthExpenses, currentMonthKey, state.installments],
   );
 
   const categoryAllocations = useMemo(
@@ -223,6 +237,7 @@ function DuitFlowApp() {
 
   function buildSnapshotForMonth(nextState: FinanceState, monthKey: string): MonthlySnapshot {
     const mExpenses = nextState.expenses.filter((e) => e.monthKey === monthKey);
+    const mCommitments = resolveCommitmentsForMonth(nextState.commitments, monthKey);
     const mProfile = buildProfileForMonth(
       nextState.profile,
       nextState.monthlyIncomes ?? [],
@@ -230,9 +245,10 @@ function DuitFlowApp() {
     );
     const mSummary = calculateBudgetSummary(
       mProfile,
-      nextState.commitments,
+      mCommitments,
       mExpenses,
       monthKey,
+      nextState.installments ?? [],
     );
     return {
       monthKey,
@@ -547,18 +563,89 @@ function DuitFlowApp() {
   async function handleToggleCommitmentPaid(id: string) {
     const target = state.commitments.find((c) => c.id === id);
     if (!target) return;
-    const nextPaid = !target.isPaid;
+    const { isPaid: nextPaid, paidMonths: nextPaidMonths } = toggleCommitmentPaidMonths(
+      target,
+      currentMonthKey,
+    );
     setState((prev) => ({
       ...prev,
       commitments: prev.commitments.map((c) =>
-        c.id === id ? { ...c, isPaid: nextPaid } : c,
+        c.id === id
+          ? {
+              ...c,
+              isPaid: nextPaid,
+              monthKey: c.monthKey ?? '',
+              paidMonths: nextPaidMonths,
+            }
+          : c,
       ),
     }));
     if (user && cloudProfileExistsRef.current) {
       try {
-        await toggleCommitmentPaidInCloud(user.uid, id, nextPaid);
+        await toggleCommitmentPaidInCloud(
+          user.uid,
+          id,
+          nextPaid,
+          nextPaidMonths,
+          target.monthKey ?? '',
+        );
       } catch (err) {
         console.error('Toggle paid failed:', err);
+      }
+    }
+  }
+
+  async function handleSaveInstallment(plan: InstallmentPlan, isNew: boolean) {
+    const existing = state.installments ?? [];
+    const nextInstallments = isNew
+      ? [...existing, plan]
+      : existing.map((p) => (p.id === plan.id ? plan : p));
+    const nextState: FinanceState = { ...state, installments: nextInstallments };
+    setState(nextState);
+    showToast(isNew ? `Added "${plan.name}".` : `Updated "${plan.name}".`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertInstallmentToCloud(user.uid, plan);
+        await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+      } catch (err) {
+        console.error('Installment save failed:', err);
+      }
+    }
+  }
+
+  async function handleToggleInstallmentPaid(id: string) {
+    const existing = state.installments ?? [];
+    const target = existing.find((p) => p.id === id);
+    if (!target) return;
+    const nextPaidKeys = toggleInstallmentPaidMonths(target, currentMonthKey);
+    const nextInstallments = existing.map((p) =>
+      p.id === id ? { ...p, paidMonthKeys: nextPaidKeys } : p,
+    );
+    setState((prev) => ({ ...prev, installments: nextInstallments }));
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await toggleInstallmentPaidInCloud(user.uid, id, nextPaidKeys);
+      } catch (err) {
+        console.error('Installment toggle failed:', err);
+      }
+    }
+  }
+
+  async function handleDeleteInstallment(id: string) {
+    const existing = state.installments ?? [];
+    const target = existing.find((p) => p.id === id);
+    const nextState: FinanceState = {
+      ...state,
+      installments: existing.filter((p) => p.id !== id),
+    };
+    setState(nextState);
+    if (target) showToast(`Removed "${target.name}".`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await deleteInstallmentFromCloud(user.uid, id);
+        await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+      } catch (err) {
+        console.error('Installment delete failed:', err);
       }
     }
   }
@@ -613,13 +700,25 @@ function DuitFlowApp() {
     }
   }
 
-  function handleResetAll() {
-    clearLocalState();
-    setState(createEmptyState());
-    setShowWizard(true);
-    setActiveView('dashboard');
-    setCurrentMonthKey(getCurrentMonthKey());
-    showToast('Cleared local financial figures.');
+  async function handleResetAll() {
+    setSyncBusy(true);
+    try {
+      if (user) {
+        await eraseAllUserDataFromCloud(user.uid);
+        cloudProfileExistsRef.current = false;
+      }
+      clearLocalState();
+      setState(createEmptyState());
+      setShowWizard(true);
+      setActiveView('dashboard');
+      setCurrentMonthKey(getCurrentMonthKey());
+      showToast(user ? 'Erased all local and cloud data.' : 'Cleared local financial figures.');
+    } catch (err) {
+      console.error('Full reset failed:', err);
+      showToast('Could not erase cloud data right now. Please try again.');
+    } finally {
+      setSyncBusy(false);
+    }
   }
 
   async function handleSignIn() {
@@ -795,7 +894,7 @@ function DuitFlowApp() {
               isCustomMonthIncome={monthIncomeInfo.isCustom}
               currentMonthKey={currentMonthKey}
               summary={summary}
-              commitments={state.commitments}
+              commitments={monthCommitments}
               monthExpenses={monthExpenses}
               monthlySeries={monthlySeries}
               categoryAllocations={categoryAllocations}
@@ -812,11 +911,16 @@ function DuitFlowApp() {
           {activeView === 'commitments' && (
             <CommitmentsView
               currency={state.profile.currency}
+              currentMonthKey={currentMonthKey}
               summary={summary}
-              commitments={state.commitments}
+              commitments={monthCommitments}
+              installments={state.installments ?? []}
               onSaveCommitment={(c, isNew) => void handleSaveCommitment(c, isNew)}
               onTogglePaid={(id) => void handleToggleCommitmentPaid(id)}
               onDeleteCommitment={(id) => void handleDeleteCommitment(id)}
+              onSaveInstallment={(p, isNew) => void handleSaveInstallment(p, isNew)}
+              onToggleInstallmentPaid={(id) => void handleToggleInstallmentPaid(id)}
+              onDeleteInstallment={(id) => void handleDeleteInstallment(id)}
             />
           )}
 
@@ -848,7 +952,7 @@ function DuitFlowApp() {
               onDeleteFund={(id) => void handleDeleteExternalFund(id)}
               onAdjustFundBalance={(id, delta) => void handleAdjustExternalFundBalance(id, delta)}
               onEditSetup={() => setShowWizard(true)}
-              onResetAll={handleResetAll}
+              onResetAll={() => void handleResetAll()}
             />
           )}
 
@@ -868,7 +972,7 @@ function DuitFlowApp() {
               onEditSetup={() => setShowWizard(true)}
               onExportData={handleExportData}
               onLoadDemo={handleLoadDemo}
-              onResetAll={handleResetAll}
+              onResetAll={() => void handleResetAll()}
             />
           )}
         </AppShell>

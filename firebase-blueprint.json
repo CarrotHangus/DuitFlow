@@ -123,7 +123,15 @@
         },
         "isPaid": {
           "type": "boolean",
-          "description": "Whether this commitment has been paid in the current month."
+          "description": "Legacy paid indicator retained for backwards compatibility."
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Empty string for recurring monthly bills, or YYYY-MM for a month-specific commitment."
+        },
+        "paidMonths": {
+          "type": "array",
+          "description": "Bounded list of YYYY-MM month keys where this commitment is marked paid."
         },
         "createdAt": {
           "type": "string",
@@ -143,6 +151,8 @@
         "category",
         "dueDay",
         "isPaid",
+        "monthKey",
+        "paidMonths",
         "createdAt",
         "updatedAt"
       ]
@@ -455,6 +465,88 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "InstallmentPlan": {
+      "title": "InstallmentPlan",
+      "description": "BNPL, credit card EPP, or fixed-tenure installment plan tracked under Commitments.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this installment plan.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the installment plan.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "provider": {
+          "type": "string",
+          "description": "Optional provider or lender (e.g. SPayLater, Atome, Maybank EzyPay).",
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "description": "Installment category.",
+          "enum": ["bnpl", "credit_card", "device", "furniture", "vehicle", "personal_loan", "other"],
+          "maxLength": 20
+        },
+        "monthlyAmount": {
+          "type": "number",
+          "description": "Monthly installment payment (> 0)."
+        },
+        "totalMonths": {
+          "type": "number",
+          "description": "Total installment tenure in months (1-360)."
+        },
+        "priorPaidMonths": {
+          "type": "number",
+          "description": "Installments already paid before tracking inside DuitFlow."
+        },
+        "startMonthKey": {
+          "type": "string",
+          "description": "First billing month in YYYY-MM format.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "dueDay": {
+          "type": "number",
+          "description": "Day of month when the installment is due (1-31)."
+        },
+        "paidMonthKeys": {
+          "type": "array",
+          "description": "Bounded list of YYYY-MM month keys marked paid."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "provider",
+        "category",
+        "monthlyAmount",
+        "totalMonths",
+        "priorPaidMonths",
+        "startMonthKey",
+        "dueDay",
+        "paidMonthKeys",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -464,7 +556,11 @@
     },
     "/users/{userId}/commitments/{commitmentId}": {
       "schema": { "$ref": "#/entities/Commitment" },
-      "description": "Stores recurring fixed monthly bills belonging to the user."
+      "description": "Stores recurring and month-specific fixed bills belonging to the user."
+    },
+    "/users/{userId}/installments/{installmentId}": {
+      "schema": { "$ref": "#/entities/InstallmentPlan" },
+      "description": "Stores BNPL, credit card EPP, and fixed-tenure installment plans belonging to the user."
     },
     "/users/{userId}/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/Expense" },

@@ -30,6 +30,7 @@ import {
   type Expense,
   type ExternalFund,
   type FinanceState,
+  type InstallmentPlan,
   type MonthlyIncome,
   type MonthlySnapshot,
   type SavingsGoal,
@@ -157,6 +158,10 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
         category: c.category,
         dueDay: Number(c.dueDay) || 1,
         isPaid: Boolean(c.isPaid),
+        monthKey: typeof c.monthKey === 'string' ? c.monthKey : '',
+        paidMonths: Array.isArray(c.paidMonths)
+          ? c.paidMonths.filter((mk): mk is string => typeof mk === 'string')
+          : [],
       };
     });
 
@@ -260,6 +265,32 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
       };
     });
 
+    const installmentsPath = `users/${uid}/installments`;
+    const installmentsSnap = await getDocs(
+      query(
+        collection(db, installmentsPath),
+        where('ownerId', '==', uid),
+        limit(100),
+      ),
+    );
+    const installments: InstallmentPlan[] = installmentsSnap.docs.map((d) => {
+      const p = d.data();
+      return {
+        id: d.id,
+        name: String(p.name || ''),
+        provider: String(p.provider || ''),
+        category: p.category,
+        monthlyAmount: Number(p.monthlyAmount) || 0,
+        totalMonths: Number(p.totalMonths) || 1,
+        priorPaidMonths: Number(p.priorPaidMonths) || 0,
+        startMonthKey: String(p.startMonthKey || ''),
+        dueDay: Number(p.dueDay) || 1,
+        paidMonthKeys: Array.isArray(p.paidMonthKeys)
+          ? p.paidMonthKeys.filter((mk): mk is string => typeof mk === 'string')
+          : [],
+      };
+    });
+
     return {
       profile,
       commitments,
@@ -268,6 +299,7 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
       monthlyIncomes,
       savingsGoals,
       externalFunds,
+      installments,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, userPath);
@@ -331,12 +363,24 @@ export async function upsertCommitmentToCloud(
 ): Promise<void> {
   const path = `users/${uid}/commitments/${commitment.id}`;
   const docRef = doc(db, 'users', uid, 'commitments', commitment.id);
+  const safePaidMonths = Array.isArray(commitment.paidMonths)
+    ? Array.from(new Set(commitment.paidMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))))
+        .sort()
+        .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
+    : [];
+  const safeMonthKey =
+    typeof commitment.monthKey === 'string' &&
+    (commitment.monthKey === '' || VALIDATION_LIMITS.monthKeyPattern.test(commitment.monthKey))
+      ? commitment.monthKey
+      : '';
   const mutablePayload = {
     name: sanitizeString(commitment.name, VALIDATION_LIMITS.maxNameLength),
     amount: clampNum(commitment.amount, 0.01, VALIDATION_LIMITS.maxAmount),
     category: commitment.category,
     dueDay: clampNum(Math.round(commitment.dueDay), 1, 31),
     isPaid: Boolean(commitment.isPaid),
+    monthKey: safeMonthKey,
+    paidMonths: safePaidMonths,
     updatedAt: serverTimestamp(),
   };
   let op: OperationType = OperationType.GET;
@@ -362,11 +406,21 @@ export async function toggleCommitmentPaidInCloud(
   uid: string,
   commitmentId: string,
   isPaid: boolean,
+  paidMonths: string[],
+  monthKey = '',
 ): Promise<void> {
   const path = `users/${uid}/commitments/${commitmentId}`;
+  const safePaidMonths = Array.from(
+    new Set(paidMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))),
+  )
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+  const safeMonthKey = VALIDATION_LIMITS.monthKeyPattern.test(monthKey) ? monthKey : '';
   try {
     await updateDoc(doc(db, 'users', uid, 'commitments', commitmentId), {
       isPaid: Boolean(isPaid),
+      paidMonths: safePaidMonths,
+      monthKey: safeMonthKey,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -610,6 +664,15 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
     });
 
     for (const c of state.commitments.slice(0, 40)) {
+      const safePaidMonths = Array.isArray(c.paidMonths)
+        ? Array.from(new Set(c.paidMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))))
+            .sort()
+            .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
+        : [];
+      const safeMonthKey =
+        typeof c.monthKey === 'string' && VALIDATION_LIMITS.monthKeyPattern.test(c.monthKey)
+          ? c.monthKey
+          : '';
       batch.set(doc(db, 'users', uid, 'commitments', c.id), {
         ownerId: uid,
         name: sanitizeString(c.name, VALIDATION_LIMITS.maxNameLength),
@@ -617,6 +680,8 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
         category: c.category,
         dueDay: clampNum(Math.round(c.dueDay), 1, 31),
         isPaid: Boolean(c.isPaid),
+        monthKey: safeMonthKey,
+        paidMonths: safePaidMonths,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -688,8 +753,145 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
       });
     }
 
+    for (const p of (state.installments ?? []).slice(0, 30)) {
+      const safeTotal = clampNum(Math.round(p.totalMonths), 1, VALIDATION_LIMITS.maxInstallmentMonths);
+      const safePaidKeys = Array.isArray(p.paidMonthKeys)
+        ? Array.from(new Set(p.paidMonthKeys.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))))
+            .sort()
+            .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
+        : [];
+      batch.set(doc(db, 'users', uid, 'installments', p.id), {
+        ownerId: uid,
+        name: sanitizeString(p.name, VALIDATION_LIMITS.maxNameLength),
+        provider: sanitizeString(p.provider, VALIDATION_LIMITS.maxNameLength),
+        category: p.category,
+        monthlyAmount: clampNum(p.monthlyAmount, 0.01, VALIDATION_LIMITS.maxAmount),
+        totalMonths: safeTotal,
+        priorPaidMonths: clampNum(Math.round(p.priorPaidMonths), 0, safeTotal),
+        startMonthKey: p.startMonthKey,
+        dueDay: clampNum(Math.round(p.dueDay), 1, 31),
+        paidMonthKeys: safePaidKeys,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertInstallmentToCloud(
+  uid: string,
+  plan: InstallmentPlan,
+): Promise<void> {
+  const path = `users/${uid}/installments/${plan.id}`;
+  const docRef = doc(db, 'users', uid, 'installments', plan.id);
+  const safeTotal = clampNum(Math.round(plan.totalMonths), 1, VALIDATION_LIMITS.maxInstallmentMonths);
+  const safePaidKeys = Array.isArray(plan.paidMonthKeys)
+    ? Array.from(new Set(plan.paidMonthKeys.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))))
+        .sort()
+        .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
+    : [];
+  const mutablePayload = {
+    name: sanitizeString(plan.name, VALIDATION_LIMITS.maxNameLength),
+    provider: sanitizeString(plan.provider, VALIDATION_LIMITS.maxNameLength),
+    category: plan.category,
+    monthlyAmount: clampNum(plan.monthlyAmount, 0.01, VALIDATION_LIMITS.maxAmount),
+    totalMonths: safeTotal,
+    priorPaidMonths: clampNum(Math.round(plan.priorPaidMonths), 0, safeTotal),
+    startMonthKey: plan.startMonthKey,
+    dueDay: clampNum(Math.round(plan.dueDay), 1, 31),
+    paidMonthKeys: safePaidKeys,
+    updatedAt: serverTimestamp(),
+  };
+  let op: OperationType = OperationType.GET;
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, mutablePayload);
+    } else {
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
+        ownerId: uid,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, op, path);
+  }
+}
+
+export async function toggleInstallmentPaidInCloud(
+  uid: string,
+  installmentId: string,
+  paidMonthKeys: string[],
+): Promise<void> {
+  const path = `users/${uid}/installments/${installmentId}`;
+  const safePaidKeys = Array.from(
+    new Set(paidMonthKeys.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))),
+  )
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+  try {
+    await updateDoc(doc(db, 'users', uid, 'installments', installmentId), {
+      paidMonthKeys: safePaidKeys,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteInstallmentFromCloud(
+  uid: string,
+  installmentId: string,
+): Promise<void> {
+  const path = `users/${uid}/installments/${installmentId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'installments', installmentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const USER_SUBCOLLECTIONS = [
+  'commitments',
+  'installments',
+  'expenses',
+  'monthlySnapshots',
+  'monthlyIncomes',
+  'savingsGoals',
+  'externalFunds',
+] as const;
+
+export async function eraseAllUserDataFromCloud(uid: string): Promise<void> {
+  const userPath = `users/${uid}`;
+  try {
+    for (const sub of USER_SUBCOLLECTIONS) {
+      const colPath = `users/${uid}/${sub}`;
+      while (true) {
+        const snap = await getDocs(
+          query(collection(db, colPath), where('ownerId', '==', uid), limit(300)),
+        );
+        if (snap.empty) break;
+        const batch = writeBatch(db);
+        for (const d of snap.docs) {
+          batch.delete(d.ref);
+        }
+        await batch.commit();
+        if (snap.docs.length < 300) break;
+      }
+    }
+    const profileRef = doc(db, 'users', uid);
+    const profileSnap = await getDoc(profileRef);
+    if (profileSnap.exists()) {
+      await deleteDoc(profileRef);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, userPath);
   }
 }

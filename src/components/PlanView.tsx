@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { RotateCcw, SlidersHorizontal, Check } from 'lucide-react';
 import {
   type BudgetProfile,
@@ -49,6 +50,7 @@ export function PlanView({
   onEditSetup,
   onResetAll,
 }: PlanViewProps) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const { currency } = profile;
   const suggestions = buildStrategySuggestions(
     summary.totalIncome,
@@ -249,21 +251,46 @@ export function PlanView({
         </section>
 
         <section className="lg:col-span-4 space-y-5">
-          <div className="m3-card p-6 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-[var(--md-on-surface)]">Start fresh</p>
-              <p className="text-xs text-[var(--md-on-surface-variant)]">
-                Clear your local figures and restart setup.
-              </p>
+          <div className="m3-card p-6 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-[var(--md-on-surface)]">Start fresh</p>
+                <p className="text-xs text-[var(--md-on-surface-variant)]">
+                  Erase all local and cloud data, then restart setup.
+                </p>
+              </div>
+              {!confirmReset && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(true)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--md-error-container)] px-4 text-xs font-bold text-[var(--md-on-error-container)] hover:brightness-95 transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={onResetAll}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--md-error-container)] px-4 text-xs font-bold text-[var(--md-on-error-container)] hover:brightness-95 transition-all whitespace-nowrap cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset
-            </button>
+            {confirmReset && (
+              <div className="flex items-center justify-end gap-2 pt-2 border-t m3-divider">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="m3-btn-outlined min-h-[36px] px-4 text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    onResetAll();
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--md-error)] px-4 text-xs font-bold text-white hover:brightness-105 transition-all whitespace-nowrap cursor-pointer"
+                >
+                  Erase Everything
+                </button>
+              </div>
+            )}
           </div>
         </section>
       </div>

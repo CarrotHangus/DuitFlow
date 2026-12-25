@@ -7,40 +7,59 @@ import {
   type Commitment,
   type CommitmentCategory,
   type CurrencyCode,
+  type InstallmentPlan,
 } from '../types/finance';
 import {
   formatCurrency,
+  formatMonthLabel,
+  summarizeInstallmentsForMonth,
   validateCommitmentInput,
   type BudgetSummary,
 } from '../utils/budget';
 import { generateId } from '../data/demoData';
+import { InstallmentsSection } from './InstallmentsSection';
 
 interface CommitmentsViewProps {
   currency: CurrencyCode;
+  currentMonthKey: string;
   summary: BudgetSummary;
   commitments: Commitment[];
+  installments: InstallmentPlan[];
   onSaveCommitment: (commitment: Commitment, isNew: boolean) => void;
   onTogglePaid: (id: string) => void;
   onDeleteCommitment: (id: string) => void;
+  onSaveInstallment: (plan: InstallmentPlan, isNew: boolean) => void;
+  onToggleInstallmentPaid: (id: string) => void;
+  onDeleteInstallment: (id: string) => void;
 }
 
 export function CommitmentsView({
   currency,
+  currentMonthKey,
   summary,
   commitments,
+  installments,
   onSaveCommitment,
   onTogglePaid,
   onDeleteCommitment,
+  onSaveInstallment,
+  onToggleInstallmentPaid,
+  onDeleteInstallment,
 }: CommitmentsViewProps) {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<CommitmentCategory>('housing');
   const [dueDay, setDueDay] = useState('1');
+  const [scope, setScope] = useState<'recurring' | 'month'>('recurring');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | 'unpaid' | 'paid'>('all');
 
   const currencySymbol = CURRENCY_META[currency].symbol;
+  const installmentSummary = useMemo(
+    () => summarizeInstallmentsForMonth(installments, currentMonthKey),
+    [installments, currentMonthKey],
+  );
 
   const filtered = useMemo(() => {
     const base = [...commitments].sort((a, b) => a.dueDay - b.dueDay || a.name.localeCompare(b.name));
@@ -54,6 +73,7 @@ export function CommitmentsView({
     setAmount('');
     setCategory('housing');
     setDueDay('1');
+    setScope('recurring');
     setEditingId(null);
     setError(null);
   }
@@ -75,6 +95,8 @@ export function CommitmentsView({
       category,
       dueDay: dueVal,
       isPaid: existing ? existing.isPaid : false,
+      monthKey: scope === 'month' ? currentMonthKey : '',
+      paidMonths: existing?.paidMonths ?? [],
     };
     onSaveCommitment(item, !existing);
     resetForm();
@@ -86,6 +108,7 @@ export function CommitmentsView({
     setAmount(String(item.amount));
     setCategory(item.category);
     setDueDay(String(item.dueDay));
+    setScope(item.monthKey ? 'month' : 'recurring');
     setError(null);
   }
 
@@ -103,6 +126,8 @@ export function CommitmentsView({
         category: preset.category,
         dueDay: preset.dueDay,
         isPaid: false,
+        monthKey: '',
+        paidMonths: [],
       },
       true,
     );
@@ -120,7 +145,7 @@ export function CommitmentsView({
   return (
     <div className="space-y-5">
       <div>
-        <span className="meta-tag block">Fixed Monthly Bills</span>
+        <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)} · Bills &amp; Installments</span>
         <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
           Commitments
         </h1>
@@ -133,6 +158,11 @@ export function CommitmentsView({
             <p className="mt-1.5 font-num text-2xl sm:text-[26px] font-bold text-[var(--md-on-surface)]" data-testid="commitments-total">
               {formatCurrency(summary.totalCommitments, currency)}
             </p>
+            {installmentSummary.activeMonthlyTotal > 0 && (
+              <p className="mt-0.5 text-[11px] text-[var(--md-on-surface-variant)]">
+                Includes {formatCurrency(installmentSummary.activeMonthlyTotal, currency)} in installments
+              </p>
+            )}
           </div>
           <div>
             <span className="meta-tag block">Paid This Month</span>
@@ -288,6 +318,36 @@ export function CommitmentsView({
             </select>
           </div>
 
+          <div>
+            <span className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+              Applies to
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setScope('recurring')}
+                className={`min-h-[40px] px-3 text-xs font-semibold transition-all cursor-pointer ${
+                  scope === 'recurring'
+                    ? 'rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                    : 'rounded-[12px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)]'
+                }`}
+              >
+                Every month
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('month')}
+                className={`min-h-[40px] px-3 text-xs font-semibold transition-all cursor-pointer ${
+                  scope === 'month'
+                    ? 'rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                    : 'rounded-[12px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)]'
+                }`}
+              >
+                Only {formatMonthLabel(currentMonthKey)}
+              </button>
+            </div>
+          </div>
+
           {error && (
             <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
               {error}
@@ -334,7 +394,7 @@ export function CommitmentsView({
         <section className="m3-card lg:col-span-7 p-6 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
-              Recurring Bills ({filtered.length})
+              Bills for {formatMonthLabel(currentMonthKey)} ({filtered.length})
             </h2>
             <div className="flex items-center gap-1">
               {(['all', 'unpaid', 'paid'] as const).map((tab) => {
@@ -396,7 +456,9 @@ export function CommitmentsView({
                           {item.name}
                         </p>
                         <p className="text-xs text-[var(--md-on-surface-variant)]">
-                          {catLabel} · Due day {item.dueDay} · {item.isPaid ? 'Paid' : 'Unpaid'}
+                          {catLabel} · Due day {item.dueDay}
+                          {item.monthKey ? ` · Only ${formatMonthLabel(item.monthKey)}` : ''} ·{' '}
+                          {item.isPaid ? 'Paid' : 'Unpaid'}
                         </p>
                       </div>
                     </button>
@@ -428,6 +490,15 @@ export function CommitmentsView({
           )}
         </section>
       </div>
+
+      <InstallmentsSection
+        currency={currency}
+        currentMonthKey={currentMonthKey}
+        installments={installments}
+        onSaveInstallment={onSaveInstallment}
+        onTogglePaid={onToggleInstallmentPaid}
+        onDeleteInstallment={onDeleteInstallment}
+      />
     </div>
   );
 }

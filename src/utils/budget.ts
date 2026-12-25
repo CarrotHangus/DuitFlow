@@ -8,6 +8,8 @@ import {
   ExpenseCategory,
   ExternalFund,
   ExternalFundCategory,
+  InstallmentCategory,
+  InstallmentPlan,
   MonthlyIncome,
   MonthlySnapshot,
   SavingsGoal,
@@ -258,18 +260,235 @@ export function getCommitmentHealth(
   return 'high';
 }
 
+export function getMonthDiff(startMonthKey: string, targetMonthKey: string): number {
+  const sMatch = /^(\d{4})-(\d{2})$/.exec(startMonthKey);
+  const tMatch = /^(\d{4})-(\d{2})$/.exec(targetMonthKey);
+  if (!sMatch || !tMatch) return 0;
+  return (Number(tMatch[1]) - Number(sMatch[1])) * 12 + (Number(tMatch[2]) - Number(sMatch[2]));
+}
+
+export function isCommitmentPaidForMonth(commitment: Commitment, monthKey: string): boolean {
+  if (Array.isArray(commitment.paidMonths)) {
+    return commitment.paidMonths.includes(monthKey);
+  }
+  return Boolean(commitment.isPaid);
+}
+
+export function toggleCommitmentPaidMonths(
+  commitment: Commitment,
+  monthKey: string,
+): { isPaid: boolean; paidMonths: string[] } {
+  const existing = Array.isArray(commitment.paidMonths)
+    ? commitment.paidMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))
+    : [];
+  const unique = new Set(existing);
+  const nextPaid = !unique.has(monthKey);
+  if (nextPaid) {
+    unique.add(monthKey);
+  } else {
+    unique.delete(monthKey);
+  }
+  const sorted = Array.from(unique).sort();
+  const capped = sorted.slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+  return { isPaid: nextPaid, paidMonths: capped };
+}
+
+export function resolveCommitmentsForMonth(
+  commitments: Commitment[],
+  monthKey: string,
+): Commitment[] {
+  return commitments
+    .filter((item) => !item.monthKey || item.monthKey === monthKey)
+    .map((item) => ({
+      ...item,
+      monthKey: item.monthKey ?? '',
+      paidMonths: Array.isArray(item.paidMonths) ? item.paidMonths : [],
+      isPaid: isCommitmentPaidForMonth(item, monthKey),
+    }));
+}
+
+export interface InstallmentMonthStatus {
+  plan: InstallmentPlan;
+  endMonthKey: string;
+  monthOffset: number;
+  isActive: boolean;
+  isUpcoming: boolean;
+  currentInstallmentNumber: number;
+  isPaidForMonth: boolean;
+  paidCount: number;
+  remainingMonths: number;
+  remainingBalance: number;
+  progressPercent: number;
+  isCompleted: boolean;
+}
+
+export function getInstallmentMonthStatus(
+  plan: InstallmentPlan,
+  monthKey: string,
+): InstallmentMonthStatus {
+  const safeTotal = Math.max(1, Math.round(Number.isFinite(plan.totalMonths) ? plan.totalMonths : 1));
+  const safePrior = clamp(
+    Math.round(Number.isFinite(plan.priorPaidMonths) ? plan.priorPaidMonths : 0),
+    0,
+    safeTotal,
+  );
+  const paidKeys = Array.isArray(plan.paidMonthKeys)
+    ? Array.from(new Set(plan.paidMonthKeys.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))))
+    : [];
+  const monthOffset = getMonthDiff(plan.startMonthKey, monthKey);
+  const endMonthKey = shiftMonthKey(plan.startMonthKey, safeTotal - 1);
+  const isUpcoming = monthOffset < 0;
+  const isActive = monthOffset >= 0 && monthOffset < safeTotal;
+  const currentInstallmentNumber = isActive ? monthOffset + 1 : isUpcoming ? 0 : safeTotal;
+  const isPaidForMonth = paidKeys.includes(monthKey);
+  const paidCount = clamp(safePrior + paidKeys.length, 0, safeTotal);
+  const remainingMonths = Math.max(0, safeTotal - paidCount);
+  const monthlyAmt = Math.max(0, Number.isFinite(plan.monthlyAmount) ? plan.monthlyAmount : 0);
+  const remainingBalance = roundMoney(remainingMonths * monthlyAmt);
+  const progressPercent = roundMoney((paidCount / safeTotal) * 100);
+  const isCompleted = paidCount >= safeTotal;
+
+  return {
+    plan,
+    endMonthKey,
+    monthOffset,
+    isActive,
+    isUpcoming,
+    currentInstallmentNumber,
+    isPaidForMonth,
+    paidCount,
+    remainingMonths,
+    remainingBalance,
+    progressPercent,
+    isCompleted,
+  };
+}
+
+export function toggleInstallmentPaidMonths(
+  plan: InstallmentPlan,
+  monthKey: string,
+): string[] {
+  const existing = Array.isArray(plan.paidMonthKeys)
+    ? plan.paidMonthKeys.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))
+    : [];
+  const unique = new Set(existing);
+  if (unique.has(monthKey)) {
+    unique.delete(monthKey);
+  } else {
+    unique.add(monthKey);
+  }
+  return Array.from(unique).sort().slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+}
+
+export interface InstallmentsMonthSummary {
+  statuses: InstallmentMonthStatus[];
+  activeStatuses: InstallmentMonthStatus[];
+  activeMonthlyTotal: number;
+  activePaidTotal: number;
+  totalRemainingBalance: number;
+  completedCount: number;
+  totalCount: number;
+}
+
+export function summarizeInstallmentsForMonth(
+  plans: InstallmentPlan[],
+  monthKey: string,
+): InstallmentsMonthSummary {
+  const statuses = plans
+    .map((plan) => getInstallmentMonthStatus(plan, monthKey))
+    .sort((a, b) => a.plan.dueDay - b.plan.dueDay || a.plan.name.localeCompare(b.plan.name));
+  const activeStatuses = statuses.filter((s) => s.isActive && !s.isCompleted);
+  const activeMonthlyTotal = roundMoney(
+    statuses
+      .filter((s) => s.isActive)
+      .reduce((sum, s) => sum + Math.max(0, s.plan.monthlyAmount), 0),
+  );
+  const activePaidTotal = roundMoney(
+    statuses
+      .filter((s) => s.isActive && s.isPaidForMonth)
+      .reduce((sum, s) => sum + Math.max(0, s.plan.monthlyAmount), 0),
+  );
+  const totalRemainingBalance = roundMoney(
+    statuses.reduce((sum, s) => sum + s.remainingBalance, 0),
+  );
+  const completedCount = statuses.filter((s) => s.isCompleted).length;
+
+  return {
+    statuses,
+    activeStatuses,
+    activeMonthlyTotal,
+    activePaidTotal,
+    totalRemainingBalance,
+    completedCount,
+    totalCount: statuses.length,
+  };
+}
+
+export function validateInstallmentInput(input: {
+  name: string;
+  provider?: string;
+  category?: InstallmentCategory;
+  monthlyAmount: number;
+  totalMonths: number;
+  priorPaidMonths: number;
+  startMonthKey: string;
+  dueDay: number;
+}): string | null {
+  const trimmedName = input.name.trim();
+  if (!trimmedName) return 'Enter a name for this installment plan.';
+  if (trimmedName.length > VALIDATION_LIMITS.maxNameLength) {
+    return `Name must be ${VALIDATION_LIMITS.maxNameLength} characters or fewer.`;
+  }
+  if (input.provider && input.provider.trim().length > VALIDATION_LIMITS.maxNameLength) {
+    return `Provider must be ${VALIDATION_LIMITS.maxNameLength} characters or fewer.`;
+  }
+  if (!Number.isFinite(input.monthlyAmount) || input.monthlyAmount <= 0) {
+    return 'Monthly amount must be greater than 0.';
+  }
+  if (input.monthlyAmount > VALIDATION_LIMITS.maxAmount) {
+    return 'Monthly amount exceeds the supported maximum.';
+  }
+  if (
+    !Number.isFinite(input.totalMonths) ||
+    !Number.isInteger(input.totalMonths) ||
+    input.totalMonths < 1 ||
+    input.totalMonths > VALIDATION_LIMITS.maxInstallmentMonths
+  ) {
+    return `Total months must be a whole number between 1 and ${VALIDATION_LIMITS.maxInstallmentMonths}.`;
+  }
+  if (
+    !Number.isFinite(input.priorPaidMonths) ||
+    !Number.isInteger(input.priorPaidMonths) ||
+    input.priorPaidMonths < 0 ||
+    input.priorPaidMonths > input.totalMonths
+  ) {
+    return `Already paid months must be between 0 and ${input.totalMonths}.`;
+  }
+  if (!VALIDATION_LIMITS.monthKeyPattern.test(input.startMonthKey)) {
+    return 'Choose a valid start month.';
+  }
+  if (!Number.isInteger(input.dueDay) || input.dueDay < 1 || input.dueDay > 31) {
+    return 'Due day must be between 1 and 31.';
+  }
+  return null;
+}
+
 export function calculateBudgetSummary(
   profile: BudgetProfile,
   commitments: Commitment[],
   monthExpenses: Expense[],
   monthKey: string,
+  installments: InstallmentPlan[] = [],
 ): BudgetSummary {
   const days = getDaysInMonth(monthKey);
   const totalIncome = roundMoney(Math.max(0, profile.monthlyIncome) + Math.max(0, profile.sideIncome));
-  const totalCommitments = roundMoney(commitments.reduce((sum, item) => sum + Math.max(0, item.amount), 0));
-  const paidCommitments = roundMoney(
+  const installmentSummary = summarizeInstallmentsForMonth(installments, monthKey);
+  const billsTotal = roundMoney(commitments.reduce((sum, item) => sum + Math.max(0, item.amount), 0));
+  const billsPaid = roundMoney(
     commitments.filter((c) => c.isPaid).reduce((sum, item) => sum + Math.max(0, item.amount), 0),
   );
+  const totalCommitments = roundMoney(billsTotal + installmentSummary.activeMonthlyTotal);
+  const paidCommitments = roundMoney(billsPaid + installmentSummary.activePaidTotal);
   const unpaidCommitments = roundMoney(Math.max(0, totalCommitments - paidCommitments));
   const leftAfterCommitments = roundMoney(totalIncome - totalCommitments);
   const commitmentRatio = totalIncome > 0 ? roundMoney((totalCommitments / totalIncome) * 100) : totalCommitments > 0 ? 100 : 0;

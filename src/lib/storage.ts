@@ -24,6 +24,7 @@ export function loadLocalState(): FinanceState | null {
       monthlyIncomes: Array.isArray(parsed.monthlyIncomes) ? parsed.monthlyIncomes : [],
       savingsGoals,
       externalFunds: Array.isArray(parsed.externalFunds) ? parsed.externalFunds : [],
+      installments: Array.isArray(parsed.installments) ? parsed.installments : [],
     };
   } catch {
     return null;

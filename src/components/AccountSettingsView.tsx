@@ -444,9 +444,9 @@ export function AccountSettingsView({
 
         <div className="pt-4 border-t m3-divider flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-bold text-[var(--md-on-surface)]">Reset local data</p>
+            <p className="text-sm font-bold text-[var(--md-on-surface)]">Reset all data</p>
             <p className="text-xs text-[var(--md-on-surface-variant)]">
-              Clears figures stored in this browser and reopens the setup wizard.
+              Permanently erases all data stored locally and in the cloud, then reopens the setup wizard.
             </p>
           </div>
 

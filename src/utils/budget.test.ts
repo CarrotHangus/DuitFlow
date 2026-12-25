@@ -14,16 +14,23 @@ import {
   getCurrentMonthKey,
   getEffectiveCurrentSavings,
   getHealthGuidance,
+  getInstallmentMonthStatus,
+  isCommitmentPaidForMonth,
   migrateLegacyGoalIfNeeded,
+  resolveCommitmentsForMonth,
   resolveMonthIncome,
   shiftMonthKey,
   summarizeExternalFunds,
+  summarizeInstallmentsForMonth,
   summarizeSavingsGoals,
   syncProfileFromGoals,
+  toggleCommitmentPaidMonths,
+  toggleInstallmentPaidMonths,
   validateCommitmentInput,
   validateExpenseInput,
   validateExternalFundInput,
   validateIncomeStep,
+  validateInstallmentInput,
   validateSavingsGoalInput,
 } from './budget';
 import type {
@@ -31,6 +38,7 @@ import type {
   Commitment,
   Expense,
   ExternalFund,
+  InstallmentPlan,
   MonthlyIncome,
   MonthlySnapshot,
   SavingsGoal,
@@ -316,6 +324,93 @@ test('resolveMonthIncome and buildProfileForMonth isolate income edits per month
   assert.equal(novSummary.totalIncome, 6000);
   assert.equal(decSummary.totalIncome, 9200);
   assert.notEqual(novSummary.suggestedSpending, decSummary.suggestedSpending);
+});
+
+test('per-month commitment paid status and filtering isolate months independently', () => {
+  const list: Commitment[] = [
+    { id: 'c1', name: 'Rent', amount: 1500, category: 'housing', dueDay: 1, isPaid: false, monthKey: '', paidMonths: ['2026-11'] },
+    { id: 'c2', name: 'Road Tax', amount: 400, category: 'transport', dueDay: 10, isPaid: false, monthKey: '2026-12', paidMonths: [] },
+  ];
+
+  assert.equal(isCommitmentPaidForMonth(list[0], '2026-11'), true);
+  assert.equal(isCommitmentPaidForMonth(list[0], '2026-12'), false);
+
+  const toggledDec = toggleCommitmentPaidMonths(list[0], '2026-12');
+  assert.equal(toggledDec.isPaid, true);
+  assert.deepEqual(toggledDec.paidMonths, ['2026-11', '2026-12']);
+
+  const untoggledNov = toggleCommitmentPaidMonths({ ...list[0], paidMonths: toggledDec.paidMonths }, '2026-11');
+  assert.equal(untoggledNov.isPaid, false);
+  assert.deepEqual(untoggledNov.paidMonths, ['2026-12']);
+
+  const novItems = resolveCommitmentsForMonth(list, '2026-11');
+  assert.equal(novItems.length, 1);
+  assert.equal(novItems[0].id, 'c1');
+  assert.equal(novItems[0].isPaid, true);
+
+  const decItems = resolveCommitmentsForMonth(list, '2026-12');
+  assert.equal(decItems.length, 2);
+  assert.equal(decItems[0].isPaid, false);
+  assert.equal(decItems[1].id, 'c2');
+});
+
+test('installment plan status, toggling, validation, and summary integration work accurately', () => {
+  const plans: InstallmentPlan[] = [
+    {
+      id: 'i1',
+      name: 'Earbuds',
+      provider: 'SPayLater',
+      category: 'bnpl',
+      monthlyAmount: 100,
+      totalMonths: 3,
+      priorPaidMonths: 0,
+      startMonthKey: '2026-11',
+      dueDay: 15,
+      paidMonthKeys: ['2026-11'],
+    },
+    {
+      id: 'i2',
+      name: 'Laptop EPP',
+      provider: 'Maybank EzyPay',
+      category: 'credit_card',
+      monthlyAmount: 250,
+      totalMonths: 12,
+      priorPaidMonths: 2,
+      startMonthKey: '2026-09',
+      dueDay: 20,
+      paidMonthKeys: ['2026-11', '2026-12'],
+    },
+  ];
+
+  const st1 = getInstallmentMonthStatus(plans[0], '2026-12');
+  assert.equal(st1.isActive, true);
+  assert.equal(st1.currentInstallmentNumber, 2);
+  assert.equal(st1.isPaidForMonth, false);
+  assert.equal(st1.paidCount, 1);
+  assert.equal(st1.remainingMonths, 2);
+  assert.equal(st1.remainingBalance, 200);
+  assert.equal(st1.endMonthKey, '2027-01');
+
+  const stAfterEnd = getInstallmentMonthStatus(plans[0], '2027-02');
+  assert.equal(stAfterEnd.isActive, false);
+
+  const nextKeys = toggleInstallmentPaidMonths(plans[0], '2026-12');
+  assert.deepEqual(nextKeys, ['2026-11', '2026-12']);
+
+  const instSummary = summarizeInstallmentsForMonth(plans, '2026-12');
+  assert.equal(instSummary.activeMonthlyTotal, 350);
+  assert.equal(instSummary.activePaidTotal, 250);
+  assert.equal(instSummary.totalRemainingBalance, 200 + 8 * 250);
+
+  const budgetWithInst = calculateBudgetSummary(baseProfile, sampleCommitments, [], '2026-12', plans);
+  const budgetWithoutInst = calculateBudgetSummary(baseProfile, sampleCommitments, [], '2026-12');
+  assert.equal(budgetWithInst.totalCommitments, budgetWithoutInst.totalCommitments + 350);
+  assert.equal(budgetWithInst.paidCommitments, budgetWithoutInst.paidCommitments + 250);
+
+  assert.ok(validateInstallmentInput({ name: '', monthlyAmount: 100, totalMonths: 6, priorPaidMonths: 0, startMonthKey: '2026-12', dueDay: 15 }) !== null);
+  assert.ok(validateInstallmentInput({ name: 'Phone', monthlyAmount: 0, totalMonths: 6, priorPaidMonths: 0, startMonthKey: '2026-12', dueDay: 15 }) !== null);
+  assert.ok(validateInstallmentInput({ name: 'Phone', monthlyAmount: 100, totalMonths: 6, priorPaidMonths: 7, startMonthKey: '2026-12', dueDay: 15 }) !== null);
+  assert.equal(validateInstallmentInput({ name: 'Phone', provider: 'Atome', monthlyAmount: 150, totalMonths: 3, priorPaidMonths: 1, startMonthKey: '2026-11', dueDay: 10 }), null);
 });
 
 

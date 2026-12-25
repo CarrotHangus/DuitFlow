@@ -55,6 +55,15 @@ export interface BudgetProfile {
   onboardingCompleted: boolean;
 }
 
+export type InstallmentCategory =
+  | 'bnpl'
+  | 'credit_card'
+  | 'device'
+  | 'furniture'
+  | 'vehicle'
+  | 'personal_loan'
+  | 'other';
+
 export interface Commitment {
   id: string;
   name: string;
@@ -62,6 +71,21 @@ export interface Commitment {
   category: CommitmentCategory;
   dueDay: number;
   isPaid: boolean;
+  monthKey?: string; // '' = recurring every month, 'YYYY-MM' = only that specific month
+  paidMonths?: string[]; // list of 'YYYY-MM' month keys marked paid
+}
+
+export interface InstallmentPlan {
+  id: string;
+  name: string;
+  provider: string;
+  category: InstallmentCategory;
+  monthlyAmount: number;
+  totalMonths: number;
+  priorPaidMonths: number; // months already paid before tracking here
+  startMonthKey: string; // YYYY-MM when the installment begins
+  dueDay: number;
+  paidMonthKeys: string[]; // 'YYYY-MM' month keys ticked paid in DuitFlow
 }
 
 export interface Expense {
@@ -116,6 +140,7 @@ export interface FinanceState {
   monthlyIncomes: MonthlyIncome[];
   savingsGoals: SavingsGoal[];
   externalFunds: ExternalFund[];
+  installments: InstallmentPlan[];
 }
 
 export const CURRENCY_META: Record<CurrencyCode, { symbol: string; label: string; locale: string }> = {
@@ -182,6 +207,20 @@ export const COMMITMENT_PRESETS: { name: string; category: CommitmentCategory; d
   { name: 'Gym / Subscriptions', category: 'subscriptions', dueDay: 20, suggestedRatio: 0.015 },
 ];
 
+export const INSTALLMENT_CATEGORIES: {
+  id: InstallmentCategory;
+  label: string;
+  defaultProvider: string;
+}[] = [
+  { id: 'bnpl', label: 'BNPL', defaultProvider: 'SPayLater' },
+  { id: 'credit_card', label: 'Credit Card Installment', defaultProvider: 'Card EPP' },
+  { id: 'device', label: 'Device & Tech', defaultProvider: '0% EPP' },
+  { id: 'furniture', label: 'Home & Furniture', defaultProvider: 'Store Plan' },
+  { id: 'vehicle', label: 'Vehicle / Financing', defaultProvider: 'Auto Finance' },
+  { id: 'personal_loan', label: 'Personal Loan', defaultProvider: 'Bank' },
+  { id: 'other', label: 'Other Installment', defaultProvider: '' },
+];
+
 export const VALIDATION_LIMITS = {
   idPattern: /^[a-zA-Z0-9_\-]+$/,
   monthKeyPattern: /^[0-9]{4}-[0-9]{2}$/,
@@ -190,6 +229,8 @@ export const VALIDATION_LIMITS = {
   maxAmount: 10000000,
   maxSavings: 1000000000,
   maxAnnualReturnRate: 100,
+  maxInstallmentMonths: 360,
+  maxPaidMonthsList: 120,
   maxNameLength: 80,
   maxDescriptionLength: 120,
 } as const;

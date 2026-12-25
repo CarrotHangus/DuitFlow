@@ -20,6 +20,7 @@ export function createEmptyState(): FinanceState {
     monthlyIncomes: [],
     savingsGoals: [],
     externalFunds: [],
+    installments: [],
   };
 }
 
@@ -37,12 +38,12 @@ export function createDemoState(currentMonthKey = getCurrentMonthKey()): Finance
       onboardingCompleted: true,
     },
     commitments: [
-      { id: 'c_rent', name: 'Apartment Rent', amount: 1650, category: 'housing', dueDay: 1, isPaid: true },
-      { id: 'c_car', name: 'Car Loan', amount: 780, category: 'transport', dueDay: 5, isPaid: true },
-      { id: 'c_utilities', name: 'Electricity & Water', amount: 190, category: 'utilities', dueDay: 12, isPaid: true },
-      { id: 'c_internet', name: 'Fibre Internet & Mobile', amount: 189, category: 'utilities', dueDay: 18, isPaid: false },
-      { id: 'c_insurance', name: 'Medical & Life Insurance', amount: 310, category: 'insurance', dueDay: 10, isPaid: true },
-      { id: 'c_subs', name: 'Cloud & Streaming', amount: 65, category: 'subscriptions', dueDay: 22, isPaid: false },
+      { id: 'c_rent', name: 'Apartment Rent', amount: 1650, category: 'housing', dueDay: 1, isPaid: true, monthKey: '', paidMonths: [currentMonthKey] },
+      { id: 'c_car', name: 'Car Loan', amount: 780, category: 'transport', dueDay: 5, isPaid: true, monthKey: '', paidMonths: [currentMonthKey] },
+      { id: 'c_utilities', name: 'Electricity & Water', amount: 190, category: 'utilities', dueDay: 12, isPaid: true, monthKey: '', paidMonths: [currentMonthKey] },
+      { id: 'c_internet', name: 'Fibre Internet & Mobile', amount: 189, category: 'utilities', dueDay: 18, isPaid: false, monthKey: '', paidMonths: [] },
+      { id: 'c_insurance', name: 'Medical & Life Insurance', amount: 310, category: 'insurance', dueDay: 10, isPaid: true, monthKey: '', paidMonths: [currentMonthKey] },
+      { id: 'c_subs', name: 'Cloud & Streaming', amount: 65, category: 'subscriptions', dueDay: 22, isPaid: false, monthKey: '', paidMonths: [] },
     ],
     expenses: [
       { id: 'e_1', description: 'Weekly groceries at Jaya Grocer', amount: 265, category: 'groceries', date: `${currentMonthKey}-04`, monthKey: currentMonthKey },
@@ -125,6 +126,32 @@ export function createDemoState(currentMonthKey = getCurrentMonthKey()): Finance
         balance: 46800,
         annualReturnRate: 5.5,
         note: 'Retirement savings balance',
+      },
+    ],
+    installments: [
+      {
+        id: 'i_spay',
+        name: 'Wireless Earbuds',
+        provider: 'SPayLater',
+        category: 'bnpl',
+        monthlyAmount: 85,
+        totalMonths: 6,
+        priorPaidMonths: 0,
+        startMonthKey: shiftMonthKey(currentMonthKey, -2),
+        dueDay: 15,
+        paidMonthKeys: [shiftMonthKey(currentMonthKey, -2), shiftMonthKey(currentMonthKey, -1)],
+      },
+      {
+        id: 'i_epp',
+        name: 'Laptop 0% EPP',
+        provider: 'Maybank EzyPay',
+        category: 'credit_card',
+        monthlyAmount: 220,
+        totalMonths: 12,
+        priorPaidMonths: 2,
+        startMonthKey: shiftMonthKey(currentMonthKey, -4),
+        dueDay: 20,
+        paidMonthKeys: [shiftMonthKey(currentMonthKey, -2), shiftMonthKey(currentMonthKey, -1), currentMonthKey],
       },
     ],
   };

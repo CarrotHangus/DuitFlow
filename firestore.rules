@@ -76,6 +76,23 @@ service cloud.firestore {
       return dk is string && (dk == '' || (dk.size() == 10 && dk.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
     }
 
+    function isValidOptionalMonthKey(mk) {
+      return mk is string && (mk == '' || isValidMonthKey(mk));
+    }
+
+    function isValidInstallmentCategory(cat) {
+      return cat is string && cat.size() <= 20 && cat in [
+        'bnpl', 'credit_card', 'device', 'furniture', 'vehicle', 'personal_loan', 'other'
+      ];
+    }
+
+    function isValidMonthKeyList(list) {
+      return list is list
+        && list.size() <= 120
+        && (list.size() == 0 || isValidMonthKey(list[0]))
+        && (list.size() <= 1 || isValidMonthKey(list[list.size() - 1]));
+    }
+
     function isFiniteNonNegative(val, maxVal) {
       return (val is int || val is float) && val >= 0 && val <= maxVal;
     }
@@ -118,10 +135,10 @@ service cloud.firestore {
 
     function isValidCommitment(data, userId) {
       return data.keys().hasAll([
-          'ownerId', 'name', 'amount', 'category', 'dueDay', 'isPaid', 'createdAt', 'updatedAt'
+          'ownerId', 'name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'paidMonths', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'amount', 'category', 'dueDay', 'isPaid', 'createdAt', 'updatedAt'
+          'ownerId', 'name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'paidMonths', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
@@ -131,6 +148,33 @@ service cloud.firestore {
         && isValidCommitmentCategory(data.category)
         && isFiniteRange(data.dueDay, 1, 31)
         && data.isPaid is bool
+        && isValidOptionalMonthKey(data.monthKey)
+        && isValidMonthKeyList(data.paidMonths)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstallmentPlan(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'provider', 'category', 'monthlyAmount', 'totalMonths',
+          'priorPaidMonths', 'startMonthKey', 'dueDay', 'paidMonthKeys', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'provider', 'category', 'monthlyAmount', 'totalMonths',
+          'priorPaidMonths', 'startMonthKey', 'dueDay', 'paidMonthKeys', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.provider is string && data.provider.size() <= 80
+        && isValidInstallmentCategory(data.category)
+        && isFinitePositive(data.monthlyAmount, 10000000)
+        && isFiniteRange(data.totalMonths, 1, 360)
+        && isFiniteRange(data.priorPaidMonths, 0, data.totalMonths)
+        && isValidMonthKey(data.startMonthKey)
+        && isFiniteRange(data.dueDay, 1, 31)
+        && isValidMonthKeyList(data.paidMonthKeys)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -296,11 +340,43 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['isPaid', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'amount', 'category', 'dueDay', 'isPaid', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['isPaid', 'paidMonths', 'monthKey', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'paidMonths', 'updatedAt'])
           );
 
         allow delete: if isVerified() && isValidId(userId) && isValidId(commitmentId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Installment Plans (BNPL, Credit Card EPP, etc.) ---
+      match /installments/{installmentId} {
+        allow get: if isValidId(userId) && isValidId(installmentId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(installmentId)
+          && isOwner(userId)
+          && isValidInstallmentPlan(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(installmentId)
+          && isOwner(userId)
+          && isValidInstallmentPlan(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidMonthKeys', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'provider', 'category', 'monthlyAmount', 'totalMonths',
+              'priorPaidMonths', 'startMonthKey', 'dueDay', 'paidMonthKeys', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(installmentId) && isOwner(userId) && existing().ownerId == request.auth.uid;
       }
 
       // --- Discretionary Variable Expenses ---
