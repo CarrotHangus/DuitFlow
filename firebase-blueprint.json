@@ -137,6 +137,10 @@
           "type": "string",
           "description": "Empty string for legacy all-months recurring bills, or YYYY-MM for recurring bills active from that month onwards."
         },
+        "endMonthKey": {
+          "type": "string",
+          "description": "Empty string for open-ended recurring bills, or YYYY-MM for the last active month when ended from a future month onwards."
+        },
         "excludedMonths": {
           "type": "array",
           "description": "Bounded list of YYYY-MM month keys where a recurring commitment was removed for only that month."

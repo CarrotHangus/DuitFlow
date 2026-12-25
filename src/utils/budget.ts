@@ -319,6 +319,50 @@ export function excludeCommitmentMonth(
   return { isPaid: false, paidMonths, excludedMonths };
 }
 
+export function endCommitmentFromMonth(
+  commitment: Commitment,
+  monthKey: string,
+): {
+  shouldDeleteAll: boolean;
+  endMonthKey: string;
+  isPaid: boolean;
+  paidMonths: string[];
+  excludedMonths: string[];
+} {
+  const start = commitment.startMonthKey ?? '';
+  if (start && monthKey <= start) {
+    return {
+      shouldDeleteAll: true,
+      endMonthKey: '',
+      isPaid: false,
+      paidMonths: [],
+      excludedMonths: [],
+    };
+  }
+  const endMonthKey = shiftMonthKey(monthKey, -1);
+  const existingPaid = Array.isArray(commitment.paidMonths)
+    ? commitment.paidMonths.filter(
+        (mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk) && mk < monthKey,
+      )
+    : [];
+  const existingExcluded = Array.isArray(commitment.excludedMonths)
+    ? commitment.excludedMonths.filter(
+        (mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk) && mk < monthKey,
+      )
+    : [];
+  return {
+    shouldDeleteAll: false,
+    endMonthKey,
+    isPaid: false,
+    paidMonths: Array.from(new Set(existingPaid))
+      .sort()
+      .slice(-VALIDATION_LIMITS.maxPaidMonthsList),
+    excludedMonths: Array.from(new Set(existingExcluded))
+      .sort()
+      .slice(-VALIDATION_LIMITS.maxPaidMonthsList),
+  };
+}
+
 export function resolveCommitmentsForMonth(
   commitments: Commitment[],
   monthKey: string,
@@ -331,6 +375,9 @@ export function resolveCommitmentsForMonth(
       if (item.startMonthKey && monthKey < item.startMonthKey) {
         return false;
       }
+      if (item.endMonthKey && monthKey > item.endMonthKey) {
+        return false;
+      }
       if (Array.isArray(item.excludedMonths) && item.excludedMonths.includes(monthKey)) {
         return false;
       }
@@ -340,6 +387,7 @@ export function resolveCommitmentsForMonth(
       ...item,
       monthKey: item.monthKey ?? '',
       startMonthKey: item.startMonthKey ?? '',
+      endMonthKey: item.endMonthKey ?? '',
       paidMonths: Array.isArray(item.paidMonths) ? item.paidMonths : [],
       excludedMonths: Array.isArray(item.excludedMonths) ? item.excludedMonths : [],
       isPaid: isCommitmentPaidForMonth(item, monthKey),

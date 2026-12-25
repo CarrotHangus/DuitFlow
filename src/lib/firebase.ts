@@ -165,6 +165,7 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
         isPaid: Boolean(c.isPaid),
         monthKey: typeof c.monthKey === 'string' ? c.monthKey : '',
         startMonthKey: typeof c.startMonthKey === 'string' ? c.startMonthKey : '',
+        endMonthKey: typeof c.endMonthKey === 'string' ? c.endMonthKey : '',
         paidMonths: Array.isArray(c.paidMonths)
           ? c.paidMonths.filter((mk): mk is string => typeof mk === 'string')
           : [],
@@ -392,6 +393,11 @@ export async function upsertCommitmentToCloud(
     (commitment.startMonthKey === '' || VALIDATION_LIMITS.monthKeyPattern.test(commitment.startMonthKey))
       ? commitment.startMonthKey
       : '';
+  const safeEndMonthKey =
+    typeof commitment.endMonthKey === 'string' &&
+    (commitment.endMonthKey === '' || VALIDATION_LIMITS.monthKeyPattern.test(commitment.endMonthKey))
+      ? commitment.endMonthKey
+      : '';
   const mutablePayload = {
     name: sanitizeString(commitment.name, VALIDATION_LIMITS.maxNameLength),
     amount: clampNum(commitment.amount, 0.01, VALIDATION_LIMITS.maxAmount),
@@ -400,6 +406,7 @@ export async function upsertCommitmentToCloud(
     isPaid: Boolean(commitment.isPaid),
     monthKey: safeMonthKey,
     startMonthKey: safeStartMonthKey,
+    endMonthKey: safeEndMonthKey,
     paidMonths: safePaidMonths,
     excludedMonths: safeExcludedMonths,
     updatedAt: serverTimestamp(),
@@ -470,6 +477,39 @@ export async function excludeCommitmentMonthInCloud(
   try {
     await updateDoc(doc(db, 'users', uid, 'commitments', commitmentId), {
       isPaid: Boolean(isPaid),
+      paidMonths: safePaidMonths,
+      excludedMonths: safeExcludedMonths,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function endCommitmentFromMonthInCloud(
+  uid: string,
+  commitmentId: string,
+  isPaid: boolean,
+  endMonthKey: string,
+  paidMonths: string[],
+  excludedMonths: string[],
+): Promise<void> {
+  const path = `users/${uid}/commitments/${commitmentId}`;
+  const safePaidMonths = Array.from(
+    new Set(paidMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))),
+  )
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+  const safeExcludedMonths = Array.from(
+    new Set(excludedMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))),
+  )
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+  const safeEndMonthKey = VALIDATION_LIMITS.monthKeyPattern.test(endMonthKey) ? endMonthKey : '';
+  try {
+    await updateDoc(doc(db, 'users', uid, 'commitments', commitmentId), {
+      isPaid: Boolean(isPaid),
+      endMonthKey: safeEndMonthKey,
       paidMonths: safePaidMonths,
       excludedMonths: safeExcludedMonths,
       updatedAt: serverTimestamp(),
@@ -733,6 +773,10 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
         typeof c.startMonthKey === 'string' && VALIDATION_LIMITS.monthKeyPattern.test(c.startMonthKey)
           ? c.startMonthKey
           : '';
+      const safeEndMonthKey =
+        typeof c.endMonthKey === 'string' && VALIDATION_LIMITS.monthKeyPattern.test(c.endMonthKey)
+          ? c.endMonthKey
+          : '';
       batch.set(doc(db, 'users', uid, 'commitments', c.id), {
         ownerId: uid,
         name: sanitizeString(c.name, VALIDATION_LIMITS.maxNameLength),
@@ -742,6 +786,7 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
         isPaid: Boolean(c.isPaid),
         monthKey: safeMonthKey,
         startMonthKey: safeStartMonthKey,
+        endMonthKey: safeEndMonthKey,
         paidMonths: safePaidMonths,
         excludedMonths: safeExcludedMonths,
         createdAt: serverTimestamp(),

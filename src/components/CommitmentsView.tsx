@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CalendarMinus, CalendarX2, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   COMMITMENT_CATEGORIES,
   COMMITMENT_PRESETS,
   CURRENCY_META,
   type Commitment,
   type CommitmentCategory,
+  type CommitmentDeleteMode,
   type CurrencyCode,
   type InstallmentPlan,
 } from '../types/finance';
@@ -27,7 +28,7 @@ interface CommitmentsViewProps {
   installments: InstallmentPlan[];
   onSaveCommitment: (commitment: Commitment, isNew: boolean) => void;
   onTogglePaid: (id: string) => void;
-  onDeleteCommitment: (id: string) => void;
+  onDeleteCommitment: (id: string, mode: CommitmentDeleteMode) => void;
   onSaveInstallment: (plan: InstallmentPlan, isNew: boolean) => void;
   onToggleInstallmentPaid: (id: string) => void;
   onDeleteInstallment: (id: string) => void;
@@ -54,6 +55,16 @@ export function CommitmentsView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | 'unpaid' | 'paid'>('all');
+  const [pendingDelete, setPendingDelete] = useState<Commitment | null>(null);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setPendingDelete(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingDelete]);
 
   const currencySymbol = CURRENCY_META[currency].symbol;
   const installmentSummary = useMemo(
@@ -103,6 +114,7 @@ export function CommitmentsView({
       isPaid: existing ? existing.isPaid : false,
       monthKey: isRecurring ? '' : currentMonthKey,
       startMonthKey: nextStartMonthKey,
+      endMonthKey: isRecurring && existing && !existing.monthKey ? existing.endMonthKey ?? '' : '',
       paidMonths: existing?.paidMonths ?? [],
       excludedMonths: existing?.excludedMonths ?? [],
     };
@@ -136,6 +148,7 @@ export function CommitmentsView({
         isPaid: false,
         monthKey: '',
         startMonthKey: currentMonthKey,
+        endMonthKey: '',
         paidMonths: [],
         excludedMonths: [],
       },
@@ -469,6 +482,10 @@ export function CommitmentsView({
                           {catLabel} · Due day {item.dueDay}
                           {item.monthKey
                             ? ` · Only ${formatMonthLabel(item.monthKey)}`
+                            : item.startMonthKey && item.endMonthKey
+                            ? ` · ${formatMonthLabel(item.startMonthKey)}–${formatMonthLabel(item.endMonthKey)}`
+                            : item.endMonthKey
+                            ? ` · Until ${formatMonthLabel(item.endMonthKey)}`
                             : item.startMonthKey
                             ? ` · From ${formatMonthLabel(item.startMonthKey)}`
                             : ''}{' '}
@@ -490,17 +507,15 @@ export function CommitmentsView({
                       </button>
                       <button
                         type="button"
-                        aria-label={
-                          item.monthKey
-                            ? `Delete ${item.name}`
-                            : `Remove ${item.name} from ${formatMonthLabel(currentMonthKey)}`
-                        }
-                        title={
-                          item.monthKey
-                            ? `Delete ${item.name}`
-                            : `Remove only for ${formatMonthLabel(currentMonthKey)}`
-                        }
-                        onClick={() => onDeleteCommitment(item.id)}
+                        aria-label={`Delete ${item.name}`}
+                        title={item.monthKey ? `Delete ${item.name}` : `Delete options for ${item.name}`}
+                        onClick={() => {
+                          if (item.monthKey) {
+                            onDeleteCommitment(item.id, 'all');
+                          } else {
+                            setPendingDelete(item);
+                          }
+                        }}
                         className="m3-icon-btn h-[36px] w-[36px] inline-flex items-center justify-center hover:!bg-[var(--md-error-container)] hover:!text-[var(--md-on-error-container)] cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -522,6 +537,123 @@ export function CommitmentsView({
         onTogglePaid={onToggleInstallmentPaid}
         onDeleteInstallment={onDeleteInstallment}
       />
+
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
+          role="presentation"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-commitment-dialog-title"
+            data-testid="delete-commitment-dialog"
+            className="m3-menu w-full max-w-md p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="meta-tag block">Remove Recurring Bill</span>
+                <h2
+                  id="delete-commitment-dialog-title"
+                  className="mt-1 text-[19px] font-bold text-[var(--md-on-surface)]"
+                >
+                  Delete &ldquo;{pendingDelete.name}&rdquo;?
+                </h2>
+                <p className="text-xs text-[var(--md-on-surface-variant)] mt-1">
+                  Choose which months should be affected.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close delete dialog"
+                onClick={() => setPendingDelete(null)}
+                className="m3-icon-btn h-8 w-8 inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                data-testid="delete-commitment-month"
+                onClick={() => {
+                  const id = pendingDelete.id;
+                  setPendingDelete(null);
+                  onDeleteCommitment(id, 'month');
+                }}
+                className="w-full p-3.5 rounded-[16px] bg-[var(--md-surface-low)] hover:bg-[var(--md-surface-high)] transition-colors text-left flex items-start gap-3 cursor-pointer"
+              >
+                <CalendarMinus className="h-4 w-4 mt-0.5 text-[var(--md-primary)] shrink-0" />
+                <span>
+                  <span className="block text-sm font-bold text-[var(--md-on-surface)]">
+                    Only {formatMonthLabel(currentMonthKey, true)}
+                  </span>
+                  <span className="block text-xs text-[var(--md-on-surface-variant)]">
+                    Removes this bill from {formatMonthLabel(currentMonthKey)} only. Other months stay unchanged.
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="delete-commitment-onwards"
+                onClick={() => {
+                  const id = pendingDelete.id;
+                  setPendingDelete(null);
+                  onDeleteCommitment(id, 'onwards');
+                }}
+                className="w-full p-3.5 rounded-[16px] bg-[var(--md-surface-low)] hover:bg-[var(--md-surface-high)] transition-colors text-left flex items-start gap-3 cursor-pointer"
+              >
+                <CalendarX2 className="h-4 w-4 mt-0.5 text-[var(--md-tertiary)] shrink-0" />
+                <span>
+                  <span className="block text-sm font-bold text-[var(--md-on-surface)]">
+                    From {formatMonthLabel(currentMonthKey, true)} onwards
+                  </span>
+                  <span className="block text-xs text-[var(--md-on-surface-variant)]">
+                    {pendingDelete.startMonthKey && currentMonthKey <= pendingDelete.startMonthKey
+                      ? `Starts in ${formatMonthLabel(pendingDelete.startMonthKey)} — removes it from this month and all future months.`
+                      : `Stops this bill starting ${formatMonthLabel(currentMonthKey)}. Earlier months remain intact.`}
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="delete-commitment-all"
+                onClick={() => {
+                  const id = pendingDelete.id;
+                  setPendingDelete(null);
+                  onDeleteCommitment(id, 'all');
+                }}
+                className="w-full p-3.5 rounded-[16px] bg-[var(--md-error-container)]/60 hover:bg-[var(--md-error-container)] transition-colors text-left flex items-start gap-3 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4 mt-0.5 text-[var(--md-error)] shrink-0" />
+                <span>
+                  <span className="block text-sm font-bold text-[var(--md-on-error-container)]">
+                    Delete all months
+                  </span>
+                  <span className="block text-xs text-[var(--md-on-error-container)]/85">
+                    Permanently deletes this bill from past, current, and future months.
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="m3-btn-outlined min-h-[38px] px-4 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

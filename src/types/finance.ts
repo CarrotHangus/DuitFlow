@@ -96,6 +96,8 @@ export type InstallmentCategory =
   | 'personal_loan'
   | 'other';
 
+export type CommitmentDeleteMode = 'month' | 'onwards' | 'all';
+
 export interface Commitment {
   id: string;
   name: string;
@@ -105,6 +107,7 @@ export interface Commitment {
   isPaid: boolean;
   monthKey?: string; // '' = recurring, 'YYYY-MM' = only that specific month
   startMonthKey?: string; // '' = legacy all months, 'YYYY-MM' = recurring from this month onwards
+  endMonthKey?: string; // '' = open-ended, 'YYYY-MM' = last active month
   paidMonths?: string[]; // list of 'YYYY-MM' month keys marked paid
   excludedMonths?: string[]; // list of 'YYYY-MM' month keys removed for only that month
 }

@@ -9,6 +9,7 @@ import {
   buildStrategySuggestions,
   calculateBudgetSummary,
   calculateGoalProgress,
+  endCommitmentFromMonth,
   excludeCommitmentMonth,
   formatCurrency,
   getCurrentDateKey,
@@ -384,6 +385,36 @@ test('per-month commitment paid status and filtering isolate months independentl
   assert.equal(resolveCommitmentsForMonth([updatedForward], '2026-11').length, 0);
   assert.equal(resolveCommitmentsForMonth([updatedForward], '2026-12').length, 0);
   assert.equal(resolveCommitmentsForMonth([updatedForward], '2027-01').length, 1);
+
+  // Ending a recurring commitment from Dec onwards when it started in Oct preserves Oct-Nov and hides Dec+
+  const multiMonthRecurring: Commitment = {
+    id: 'c4',
+    name: 'Streaming',
+    amount: 50,
+    category: 'subscriptions',
+    dueDay: 12,
+    isPaid: false,
+    monthKey: '',
+    startMonthKey: '2026-10',
+    endMonthKey: '',
+    paidMonths: ['2026-10', '2026-12', '2027-01'],
+    excludedMonths: ['2026-11', '2027-02'],
+  };
+  const endedDec = endCommitmentFromMonth(multiMonthRecurring, '2026-12');
+  assert.equal(endedDec.shouldDeleteAll, false);
+  assert.equal(endedDec.endMonthKey, '2026-11');
+  assert.deepEqual(endedDec.paidMonths, ['2026-10']);
+  assert.deepEqual(endedDec.excludedMonths, ['2026-11']);
+
+  const afterEnd: Commitment = { ...multiMonthRecurring, ...endedDec };
+  assert.equal(resolveCommitmentsForMonth([afterEnd], '2026-10').length, 1);
+  assert.equal(resolveCommitmentsForMonth([afterEnd], '2026-11').length, 0); // still excluded
+  assert.equal(resolveCommitmentsForMonth([afterEnd], '2026-12').length, 0);
+  assert.equal(resolveCommitmentsForMonth([afterEnd], '2027-01').length, 0);
+
+  // Ending on startMonthKey leaves zero months so it signals full deletion
+  const endedAtStart = endCommitmentFromMonth(forwardRecurring, '2026-12');
+  assert.equal(endedAtStart.shouldDeleteAll, true);
 });
 
 test('installment plan status, toggling, validation, and summary integration work accurately', () => {

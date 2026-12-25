@@ -5,6 +5,7 @@ import type {
   AppView,
   BudgetProfile,
   Commitment,
+  CommitmentDeleteMode,
   CurrencyCode,
   Expense,
   ExternalFund,
@@ -23,6 +24,7 @@ import {
   buildProfileForMonth,
   buildSavingsProjection,
   calculateBudgetSummary,
+  endCommitmentFromMonth,
   excludeCommitmentMonth,
   formatMonthLabel,
   getCurrentMonthKey,
@@ -51,6 +53,7 @@ import {
   deleteInstallmentFromCloud,
   deleteMonthlyIncomeFromCloud,
   deleteSavingsGoalFromCloud,
+  endCommitmentFromMonthInCloud,
   eraseAllUserDataFromCloud,
   excludeCommitmentMonthInCloud,
   fetchUserFinanceData,
@@ -652,11 +655,63 @@ function DuitFlowApp() {
     }
   }
 
-  async function handleDeleteCommitment(id: string) {
+  async function handleDeleteCommitment(id: string, mode: CommitmentDeleteMode = 'month') {
     const target = state.commitments.find((c) => c.id === id);
     if (!target) return;
 
-    if (!target.monthKey) {
+    if (!target.monthKey && mode === 'onwards') {
+      const result = endCommitmentFromMonth(target, currentMonthKey);
+      if (result.shouldDeleteAll) {
+        const nextState: FinanceState = {
+          ...state,
+          commitments: state.commitments.filter((c) => c.id !== id),
+        };
+        setState(nextState);
+        showToast(`Deleted "${target.name}".`);
+        if (user && cloudProfileExistsRef.current) {
+          try {
+            await deleteCommitmentFromCloud(user.uid, id);
+            await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+          } catch (err) {
+            console.error('Delete commitment failed:', err);
+          }
+        }
+        return;
+      }
+
+      const nextCommitments = state.commitments.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              isPaid: result.isPaid,
+              endMonthKey: result.endMonthKey,
+              paidMonths: result.paidMonths,
+              excludedMonths: result.excludedMonths,
+            }
+          : c,
+      );
+      const nextState: FinanceState = { ...state, commitments: nextCommitments };
+      setState(nextState);
+      showToast(`Removed "${target.name}" from ${formatMonthLabel(currentMonthKey)} onwards.`);
+      if (user && cloudProfileExistsRef.current) {
+        try {
+          await endCommitmentFromMonthInCloud(
+            user.uid,
+            id,
+            result.isPaid,
+            result.endMonthKey,
+            result.paidMonths,
+            result.excludedMonths,
+          );
+          await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+        } catch (err) {
+          console.error('End commitment from month failed:', err);
+        }
+      }
+      return;
+    }
+
+    if (!target.monthKey && mode === 'month') {
       const {
         isPaid: nextPaid,
         paidMonths: nextPaidMonths,
@@ -697,7 +752,11 @@ function DuitFlowApp() {
       commitments: state.commitments.filter((c) => c.id !== id),
     };
     setState(nextState);
-    showToast(`Removed "${target.name}".`);
+    showToast(
+      target.monthKey
+        ? `Removed "${target.name}".`
+        : `Deleted "${target.name}" from all months.`,
+    );
     if (user && cloudProfileExistsRef.current) {
       try {
         await deleteCommitmentFromCloud(user.uid, id);
@@ -969,7 +1028,7 @@ function DuitFlowApp() {
               installments={state.installments ?? []}
               onSaveCommitment={(c, isNew) => void handleSaveCommitment(c, isNew)}
               onTogglePaid={(id) => void handleToggleCommitmentPaid(id)}
-              onDeleteCommitment={(id) => void handleDeleteCommitment(id)}
+              onDeleteCommitment={(id, mode) => void handleDeleteCommitment(id, mode)}
               onSaveInstallment={(p, isNew) => void handleSaveInstallment(p, isNew)}
               onToggleInstallmentPaid={(id) => void handleToggleInstallmentPaid(id)}
               onDeleteInstallment={(id) => void handleDeleteInstallment(id)}
