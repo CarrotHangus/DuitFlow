@@ -408,6 +408,53 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MonthlyIncome": {
+      "title": "MonthlyIncome",
+      "description": "Per-month income override so each month can track its own salary and extra income independently.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this monthly income record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Month key in YYYY-MM format.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "monthlyIncome": {
+          "type": "number",
+          "description": "Primary monthly net take-home income for this specific month (>= 0)."
+        },
+        "sideIncome": {
+          "type": "number",
+          "description": "Extra or side income for this specific month (>= 0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "monthKey",
+        "monthlyIncome",
+        "sideIncome",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -434,6 +481,10 @@
     "/users/{userId}/externalFunds/{fundId}": {
       "schema": { "$ref": "#/entities/ExternalFund" },
       "description": "Stores external saving funds (ASB, Tabung Haji, EPF, Fixed Deposit, etc.) tracked by the user."
+    },
+    "/users/{userId}/monthlyIncomes/{monthKey}": {
+      "schema": { "$ref": "#/entities/MonthlyIncome" },
+      "description": "Stores per-month income overrides so editing one month does not alter other months."
     }
   }
 }

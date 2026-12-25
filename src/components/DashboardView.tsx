@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Check, Plus, SlidersHorizontal } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
@@ -25,9 +26,12 @@ import {
 } from './ChartsPanel';
 import { IncomeBreakdownRadial, type BreakdownItem } from './IncomeBreakdownRadial';
 import { DashboardSavingsGoalsCard } from './SavingsGoalsSection';
+import { EditMonthIncomeModal } from './EditMonthIncomeModal';
 
 interface DashboardViewProps {
   profile: BudgetProfile;
+  defaultProfile: BudgetProfile;
+  isCustomMonthIncome: boolean;
   currentMonthKey: string;
   summary: BudgetSummary;
   commitments: Commitment[];
@@ -38,12 +42,15 @@ interface DashboardViewProps {
   savingsGoals: SavingsGoal[];
   onChangeStrategy: (strategyId: StrategyId) => void;
   onToggleCommitmentPaid: (id: string) => void;
+  onSaveMonthIncome: (monthKey: string, monthlyIncome: number, sideIncome: number) => void;
+  onResetMonthIncome: (monthKey: string) => void;
   onNavigate: (view: AppView) => void;
-  onEditSetup: () => void;
 }
 
 export function DashboardView({
   profile,
+  defaultProfile,
+  isCustomMonthIncome,
   currentMonthKey,
   summary,
   commitments,
@@ -54,9 +61,11 @@ export function DashboardView({
   savingsGoals,
   onChangeStrategy,
   onToggleCommitmentPaid,
+  onSaveMonthIncome,
+  onResetMonthIncome,
   onNavigate,
-  onEditSetup,
 }: DashboardViewProps) {
+  const [incomeModalOpen, setIncomeModalOpen] = useState(false);
   const colors = useM3ChartColors();
   const { currency } = profile;
   const guidance = getHealthGuidance(summary, currency);
@@ -145,7 +154,9 @@ export function DashboardView({
 
   const incomeSourceNote =
     profile.sideIncome > 0
-      ? `Includes ${formatCurrency(profile.sideIncome, currency)} extra`
+      ? `Includes ${formatCurrency(profile.sideIncome, currency)} extra${isCustomMonthIncome ? ' · Custom' : ''}`
+      : isCustomMonthIncome
+      ? `Custom for ${formatMonthLabel(currentMonthKey)}`
       : 'Primary salary';
 
   return (
@@ -163,7 +174,7 @@ export function DashboardView({
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={onEditSetup}
+            onClick={() => setIncomeModalOpen(true)}
             className="m3-btn-tonal inline-flex min-h-[42px] items-center gap-2 px-5 text-[13px] font-semibold whitespace-nowrap cursor-pointer"
           >
             <SlidersHorizontal className="h-4 w-4" />
@@ -504,6 +515,21 @@ export function DashboardView({
         monthlySavingsAvailable={summary.suggestedSavings}
         onManageGoals={() => onNavigate('plan')}
       />
+
+      {incomeModalOpen && (
+        <EditMonthIncomeModal
+          monthKey={currentMonthKey}
+          currency={currency}
+          monthlyIncome={profile.monthlyIncome}
+          sideIncome={profile.sideIncome}
+          defaultMonthlyIncome={defaultProfile.monthlyIncome}
+          defaultSideIncome={defaultProfile.sideIncome}
+          isCustom={isCustomMonthIncome}
+          onSave={onSaveMonthIncome}
+          onResetToDefault={onResetMonthIncome}
+          onClose={() => setIncomeModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -9,6 +9,8 @@ import type {
   Expense,
   ExternalFund,
   FinanceState,
+  MonthlyIncome,
+  MonthlySnapshot,
   SavingsGoal,
   StrategyId,
 } from './types/finance';
@@ -16,10 +18,14 @@ import {
   autoAllocateMonthlySavings,
   buildCategoryAllocations,
   buildMonthlyChartSeries,
+  buildProfileForMonth,
   buildSavingsProjection,
   calculateBudgetSummary,
+  formatMonthLabel,
+  getCurrentMonthKey,
   getEffectiveCurrentSavings,
   migrateLegacyGoalIfNeeded,
+  resolveMonthIncome,
   roundMoney,
   shiftMonthKey,
   syncProfileFromGoals,
@@ -27,7 +33,6 @@ import {
 import {
   createDemoState,
   createEmptyState,
-  DEFAULT_CURRENT_MONTH,
 } from './data/demoData';
 import {
   clearLocalState,
@@ -38,6 +43,7 @@ import {
   deleteCommitmentFromCloud,
   deleteExpenseFromCloud,
   deleteExternalFundFromCloud,
+  deleteMonthlyIncomeFromCloud,
   deleteSavingsGoalFromCloud,
   fetchUserFinanceData,
   saveProfileToCloud,
@@ -48,6 +54,7 @@ import {
   upsertCommitmentToCloud,
   upsertExpenseToCloud,
   upsertExternalFundToCloud,
+  upsertMonthlyIncomeToCloud,
   upsertMonthlySnapshotToCloud,
   upsertSavingsGoalToCloud,
 } from './lib/firebase';
@@ -63,19 +70,10 @@ import { AccountSettingsView } from './components/AccountSettingsView';
 import { BrandMark } from './components/BrandMark';
 import { SignInPage } from './components/SignInPage';
 
-function resolveInitialView(): AppView {
-  const params = new URLSearchParams(window.location.search);
-  const view = params.get('view');
-  if (view === 'settings' || view === 'plan' || view === 'spending' || view === 'commitments') {
-    return view;
-  }
-  return 'dashboard';
-}
-
-function ClearLedgerApp() {
+function DuitFlowApp() {
   const [state, setState] = useState<FinanceState>(() => createEmptyState());
-  const [activeView, setActiveView] = useState<AppView>(resolveInitialView);
-  const [currentMonthKey, setCurrentMonthKey] = useState<string>(DEFAULT_CURRENT_MONTH);
+  const [activeView, setActiveView] = useState<AppView>('dashboard');
+  const [currentMonthKey, setCurrentMonthKey] = useState<string>(() => getCurrentMonthKey());
   const [showWizard, setShowWizard] = useState<boolean>(true);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -117,11 +115,15 @@ function ClearLedgerApp() {
         setState(createEmptyState());
         setShowWizard(true);
         setActiveView('dashboard');
+        setCurrentMonthKey(getCurrentMonthKey());
         setSyncBusy(false);
         setAuthReady(true);
         return;
       }
 
+      // Always land on the current real-time month tracker page on sign in
+      setCurrentMonthKey(getCurrentMonthKey());
+      setActiveView('dashboard');
       setSyncBusy(true);
       try {
         const cloudData = await fetchUserFinanceData(nextUser.uid);
@@ -147,6 +149,20 @@ function ClearLedgerApp() {
     return unsub;
   }, []);
 
+  const monthIncomeInfo = useMemo(
+    () => resolveMonthIncome(state.profile, state.monthlyIncomes ?? [], currentMonthKey),
+    [state.profile, state.monthlyIncomes, currentMonthKey],
+  );
+
+  const effectiveProfile = useMemo<BudgetProfile>(
+    () => ({
+      ...state.profile,
+      monthlyIncome: monthIncomeInfo.monthlyIncome,
+      sideIncome: monthIncomeInfo.sideIncome,
+    }),
+    [state.profile, monthIncomeInfo],
+  );
+
   const monthExpenses = useMemo(
     () => state.expenses.filter((e) => e.monthKey === currentMonthKey),
     [state.expenses, currentMonthKey],
@@ -155,12 +171,12 @@ function ClearLedgerApp() {
   const summary = useMemo(
     () =>
       calculateBudgetSummary(
-        state.profile,
+        effectiveProfile,
         state.commitments,
         monthExpenses,
         currentMonthKey,
       ),
-    [state.profile, state.commitments, monthExpenses, currentMonthKey],
+    [effectiveProfile, state.commitments, monthExpenses, currentMonthKey],
   );
 
   const categoryAllocations = useMemo(
@@ -195,41 +211,132 @@ function ClearLedgerApp() {
     [effectiveSavings, summary.suggestedSavings, currentMonthKey],
   );
 
-  async function syncSnapshotIfSignedIn(nextState: FinanceState, monthKey: string) {
-    if (!user || !cloudProfileExistsRef.current) return;
+  function upsertSnapshotLocally(
+    snapshots: MonthlySnapshot[],
+    snapshot: MonthlySnapshot,
+  ): MonthlySnapshot[] {
+    const exists = snapshots.some((s) => s.monthKey === snapshot.monthKey);
+    return exists
+      ? snapshots.map((s) => (s.monthKey === snapshot.monthKey ? snapshot : s))
+      : [...snapshots, snapshot];
+  }
+
+  function buildSnapshotForMonth(nextState: FinanceState, monthKey: string): MonthlySnapshot {
     const mExpenses = nextState.expenses.filter((e) => e.monthKey === monthKey);
-    const mSummary = calculateBudgetSummary(
+    const mProfile = buildProfileForMonth(
       nextState.profile,
+      nextState.monthlyIncomes ?? [],
+      monthKey,
+    );
+    const mSummary = calculateBudgetSummary(
+      mProfile,
       nextState.commitments,
       mExpenses,
       monthKey,
     );
+    return {
+      monthKey,
+      income: mSummary.totalIncome,
+      commitmentsTotal: mSummary.totalCommitments,
+      spendingTotal: mSummary.actualSpent,
+      savingsActual: mSummary.projectedSavings,
+    };
+  }
+
+  async function syncSnapshotIfSignedIn(nextState: FinanceState, monthKey: string) {
+    if (!user || !cloudProfileExistsRef.current) return;
+    const snapshot = buildSnapshotForMonth(nextState, monthKey);
     const isNew = !nextState.monthlySnapshots.some((s) => s.monthKey === monthKey);
     try {
-      await upsertMonthlySnapshotToCloud(
-        user.uid,
-        {
-          monthKey,
-          income: mSummary.totalIncome,
-          commitmentsTotal: mSummary.totalCommitments,
-          spendingTotal: mSummary.actualSpent,
-          savingsActual: mSummary.projectedSavings,
-        },
-        isNew,
-      );
+      await upsertMonthlySnapshotToCloud(user.uid, snapshot, isNew);
     } catch (err) {
       console.error('Snapshot sync failed:', err);
+    }
+  }
+
+  async function handleSaveMonthIncome(
+    monthKey: string,
+    monthlyIncome: number,
+    sideIncome: number,
+  ) {
+    const existingList = state.monthlyIncomes ?? [];
+    const isNew = !existingList.some((m) => m.monthKey === monthKey);
+    const entry: MonthlyIncome = { monthKey, monthlyIncome, sideIncome };
+    const nextMonthlyIncomes = isNew
+      ? [...existingList, entry]
+      : existingList.map((m) => (m.monthKey === monthKey ? entry : m));
+    const draftState: FinanceState = { ...state, monthlyIncomes: nextMonthlyIncomes };
+    const nextSnapshot = buildSnapshotForMonth(draftState, monthKey);
+    const nextState: FinanceState = {
+      ...draftState,
+      monthlySnapshots: upsertSnapshotLocally(state.monthlySnapshots, nextSnapshot),
+    };
+    setState(nextState);
+    showToast(`Saved income for ${formatMonthLabel(monthKey, true)}.`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await upsertMonthlyIncomeToCloud(user.uid, entry, isNew);
+        await syncSnapshotIfSignedIn(nextState, monthKey);
+      } catch (err) {
+        console.error('Monthly income sync failed:', err);
+      }
+    }
+  }
+
+  async function handleResetMonthIncome(monthKey: string) {
+    const existingList = state.monthlyIncomes ?? [];
+    if (!existingList.some((m) => m.monthKey === monthKey)) return;
+    const nextMonthlyIncomes = existingList.filter((m) => m.monthKey !== monthKey);
+    const draftState: FinanceState = { ...state, monthlyIncomes: nextMonthlyIncomes };
+    const nextSnapshot = buildSnapshotForMonth(draftState, monthKey);
+    const nextState: FinanceState = {
+      ...draftState,
+      monthlySnapshots: upsertSnapshotLocally(state.monthlySnapshots, nextSnapshot),
+    };
+    setState(nextState);
+    showToast(`Reset ${formatMonthLabel(monthKey, true)} to default income.`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await deleteMonthlyIncomeFromCloud(user.uid, monthKey);
+        await syncSnapshotIfSignedIn(nextState, monthKey);
+      } catch (err) {
+        console.error('Reset monthly income failed:', err);
+      }
     }
   }
 
   async function handleCompleteWizard(profile: BudgetProfile, commitments: Commitment[]) {
     const prevCommitments = state.commitments;
     const nextGoals = migrateLegacyGoalIfNeeded(profile, state.savingsGoals);
-    const nextState: FinanceState = {
+    const existingIncomes = state.monthlyIncomes ?? [];
+    const monthEntry: MonthlyIncome = {
+      monthKey: currentMonthKey,
+      monthlyIncome: profile.monthlyIncome,
+      sideIncome: profile.sideIncome,
+    };
+    const isMonthNew = !existingIncomes.some((m) => m.monthKey === currentMonthKey);
+    const nextMonthlyIncomes = isMonthNew
+      ? [...existingIncomes, monthEntry]
+      : existingIncomes.map((m) => (m.monthKey === currentMonthKey ? monthEntry : m));
+    // Preserve previous global default if this is a re-run so untouched historical months keep their previous fallback
+    const profileToSave: BudgetProfile = state.profile.onboardingCompleted
+      ? {
+          ...profile,
+          monthlyIncome: state.profile.monthlyIncome,
+          sideIncome: state.profile.sideIncome,
+        }
+      : profile;
+    const draftState: FinanceState = {
       ...state,
-      profile,
+      profile: profileToSave,
       commitments,
+      monthlyIncomes: nextMonthlyIncomes,
       savingsGoals: nextGoals,
+    };
+    const nextSnapshot = buildSnapshotForMonth(draftState, currentMonthKey);
+    const nextState: FinanceState = {
+      ...draftState,
+      monthlySnapshots: upsertSnapshotLocally(state.monthlySnapshots, nextSnapshot),
     };
     setState(nextState);
     setShowWizard(false);
@@ -238,8 +345,9 @@ function ClearLedgerApp() {
     if (user) {
       setSyncBusy(true);
       try {
-        await saveProfileToCloud(user.uid, profile, cloudProfileExistsRef.current);
+        await saveProfileToCloud(user.uid, profileToSave, cloudProfileExistsRef.current);
         cloudProfileExistsRef.current = true;
+        await upsertMonthlyIncomeToCloud(user.uid, monthEntry, isMonthNew);
 
         const prevIds = new Set(prevCommitments.map((c) => c.id));
         const nextIds = new Set(commitments.map((c) => c.id));
@@ -510,6 +618,7 @@ function ClearLedgerApp() {
     setState(createEmptyState());
     setShowWizard(true);
     setActiveView('dashboard');
+    setCurrentMonthKey(getCurrentMonthKey());
     showToast('Cleared local financial figures.');
   }
 
@@ -540,6 +649,7 @@ function ClearLedgerApp() {
       setState(createEmptyState());
       setShowWizard(true);
       setActiveView('dashboard');
+      setCurrentMonthKey(getCurrentMonthKey());
       showToast('Signed out.');
     } catch (err) {
       console.error('Sign out failed:', err);
@@ -580,7 +690,7 @@ function ClearLedgerApp() {
     if (patch.currency) {
       showToast(`Display currency updated to ${patch.currency}.`);
     } else {
-      showToast('Monthly income updated.');
+      showToast('Default monthly income updated.');
     }
     if (user && cloudProfileExistsRef.current) {
       try {
@@ -598,7 +708,7 @@ function ClearLedgerApp() {
     try {
       const payload = JSON.stringify(
         {
-          app: 'BajetKu',
+          app: 'DuitFlow',
           exportedAt: new Date().toISOString(),
           ...state,
         },
@@ -609,7 +719,7 @@ function ClearLedgerApp() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `bajetku-backup-${currentMonthKey}.json`;
+      link.download = `duitflow-backup-${currentMonthKey}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -659,7 +769,7 @@ function ClearLedgerApp() {
     <>
       {showWizard ? (
         <SetupWizard
-          initialProfile={state.profile}
+          initialProfile={effectiveProfile}
           initialCommitments={state.commitments}
           currentMonthKey={currentMonthKey}
           canCancel={state.profile.onboardingCompleted}
@@ -680,7 +790,9 @@ function ClearLedgerApp() {
         >
           {activeView === 'dashboard' && (
             <DashboardView
-              profile={state.profile}
+              profile={effectiveProfile}
+              defaultProfile={state.profile}
+              isCustomMonthIncome={monthIncomeInfo.isCustom}
               currentMonthKey={currentMonthKey}
               summary={summary}
               commitments={state.commitments}
@@ -691,8 +803,9 @@ function ClearLedgerApp() {
               savingsGoals={state.savingsGoals}
               onChangeStrategy={(s) => void handleChangeStrategy(s)}
               onToggleCommitmentPaid={(id) => void handleToggleCommitmentPaid(id)}
+              onSaveMonthIncome={(mk, main, side) => void handleSaveMonthIncome(mk, main, side)}
+              onResetMonthIncome={(mk) => void handleResetMonthIncome(mk)}
               onNavigate={setActiveView}
-              onEditSetup={() => setShowWizard(true)}
             />
           )}
 
@@ -712,6 +825,7 @@ function ClearLedgerApp() {
               currency={state.profile.currency}
               currentMonthKey={currentMonthKey}
               summary={summary}
+              categoryAllocations={categoryAllocations}
               monthExpenses={monthExpenses}
               onSaveExpense={(e, isNew) => void handleSaveExpense(e, isNew)}
               onDeleteExpense={(id) => void handleDeleteExpense(id)}
@@ -720,10 +834,9 @@ function ClearLedgerApp() {
 
           {activeView === 'plan' && (
             <PlanView
-              profile={state.profile}
+              profile={effectiveProfile}
               currentMonthKey={currentMonthKey}
               summary={summary}
-              categoryAllocations={categoryAllocations}
               savingsGoals={state.savingsGoals}
               externalFunds={state.externalFunds ?? []}
               onUpdateStrategy={(s, pct) => void handleChangeStrategy(s, pct)}
@@ -778,7 +891,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <ClearLedgerApp />
+        <DuitFlowApp />
       </ThemeProvider>
     </ErrorBoundary>
   );

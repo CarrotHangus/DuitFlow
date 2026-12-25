@@ -128,7 +128,7 @@ export function AccountSettingsView({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-[20px] font-bold text-[var(--md-on-surface)] truncate">
-                    {user.displayName || 'BajetKu User'}
+                    {user.displayName || 'DuitFlow User'}
                   </h2>
                   {user.emailVerified && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[var(--md-primary-container)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--md-on-primary-container)]">
@@ -213,7 +213,7 @@ export function AccountSettingsView({
               Budget Preferences
             </h2>
             <p className="text-xs text-[var(--md-on-surface-variant)] mt-0.5">
-              Adjust your display currency or regular monthly income.
+              Adjust your display currency or default monthly income for months without a custom amount.
             </p>
           </div>
           <button
@@ -262,7 +262,7 @@ export function AccountSettingsView({
                 htmlFor="settings-monthly-income"
                 className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5"
               >
-                Monthly take-home salary ({currencySymbol})
+                Default take-home salary ({currencySymbol})
               </label>
               <input
                 id="settings-monthly-income"
@@ -283,7 +283,7 @@ export function AccountSettingsView({
                 htmlFor="settings-side-income"
                 className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5"
               >
-                Extra / side income ({currencySymbol})
+                Default extra / side income ({currencySymbol})
               </label>
               <input
                 id="settings-side-income"

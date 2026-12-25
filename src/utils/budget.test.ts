@@ -4,14 +4,18 @@ import {
   autoAllocateMonthlySavings,
   buildCategoryAllocations,
   buildMonthlyChartSeries,
+  buildProfileForMonth,
   buildSavingsProjection,
   buildStrategySuggestions,
   calculateBudgetSummary,
   calculateGoalProgress,
   formatCurrency,
+  getCurrentDateKey,
+  getCurrentMonthKey,
   getEffectiveCurrentSavings,
   getHealthGuidance,
   migrateLegacyGoalIfNeeded,
+  resolveMonthIncome,
   shiftMonthKey,
   summarizeExternalFunds,
   summarizeSavingsGoals,
@@ -27,6 +31,7 @@ import type {
   Commitment,
   Expense,
   ExternalFund,
+  MonthlyIncome,
   MonthlySnapshot,
   SavingsGoal,
 } from '../types/finance';
@@ -273,5 +278,45 @@ test('validateExternalFundInput rejects invalid names, balances, rates, and note
   );
   assert.equal(validateExternalFundInput({ name: 'Tabung Haji', balance: 0, annualReturnRate: 0 }), null);
 });
+
+test('getCurrentMonthKey and getCurrentDateKey format real-time local dates', () => {
+  const d = new Date(2026, 0, 7); // Jan 7, 2026 local
+  assert.equal(getCurrentMonthKey(d), '2026-01');
+  assert.equal(getCurrentDateKey(d), '2026-01-07');
+  assert.match(getCurrentMonthKey(), /^\d{4}-\d{2}$/);
+});
+
+test('resolveMonthIncome and buildProfileForMonth isolate income edits per month', () => {
+  const overrides: MonthlyIncome[] = [
+    { monthKey: '2026-11', monthlyIncome: 5800, sideIncome: 200 },
+    { monthKey: '2026-12', monthlyIncome: 8200, sideIncome: 1000 },
+  ];
+
+  const nov = resolveMonthIncome(baseProfile, overrides, '2026-11');
+  assert.deepEqual(nov, { monthlyIncome: 5800, sideIncome: 200, isCustom: true });
+
+  const dec = resolveMonthIncome(baseProfile, overrides, '2026-12');
+  assert.deepEqual(dec, { monthlyIncome: 8200, sideIncome: 1000, isCustom: true });
+
+  const jan = resolveMonthIncome(baseProfile, overrides, '2027-01');
+  assert.deepEqual(jan, { monthlyIncome: 6500, sideIncome: 500, isCustom: false });
+
+  const novSummary = calculateBudgetSummary(
+    buildProfileForMonth(baseProfile, overrides, '2026-11'),
+    sampleCommitments,
+    [],
+    '2026-11',
+  );
+  const decSummary = calculateBudgetSummary(
+    buildProfileForMonth(baseProfile, overrides, '2026-12'),
+    sampleCommitments,
+    [],
+    '2026-12',
+  );
+  assert.equal(novSummary.totalIncome, 6000);
+  assert.equal(decSummary.totalIncome, 9200);
+  assert.notEqual(novSummary.suggestedSpending, decSummary.suggestedSpending);
+});
+
 
 

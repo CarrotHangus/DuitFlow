@@ -1,7 +1,5 @@
 import type { FinanceState } from '../types/finance';
-import { shiftMonthKey } from '../utils/budget';
-
-export const DEFAULT_CURRENT_MONTH = '2026-12';
+import { getCurrentMonthKey, shiftMonthKey } from '../utils/budget';
 
 export function createEmptyState(): FinanceState {
   return {
@@ -19,12 +17,13 @@ export function createEmptyState(): FinanceState {
     commitments: [],
     expenses: [],
     monthlySnapshots: [],
+    monthlyIncomes: [],
     savingsGoals: [],
     externalFunds: [],
   };
 }
 
-export function createDemoState(currentMonthKey = DEFAULT_CURRENT_MONTH): FinanceState {
+export function createDemoState(currentMonthKey = getCurrentMonthKey()): FinanceState {
   return {
     profile: {
       currency: 'MYR',
@@ -61,6 +60,11 @@ export function createDemoState(currentMonthKey = DEFAULT_CURRENT_MONTH): Financ
       { monthKey: shiftMonthKey(currentMonthKey, -3), income: 6800, commitmentsTotal: 3184, spendingTotal: 2140, savingsActual: 1476 },
       { monthKey: shiftMonthKey(currentMonthKey, -2), income: 6750, commitmentsTotal: 3184, spendingTotal: 1710, savingsActual: 1856 },
       { monthKey: shiftMonthKey(currentMonthKey, -1), income: 7000, commitmentsTotal: 3184, spendingTotal: 1890, savingsActual: 1926 },
+    ],
+    monthlyIncomes: [
+      { monthKey: shiftMonthKey(currentMonthKey, -2), monthlyIncome: 6200, sideIncome: 550 },
+      { monthKey: shiftMonthKey(currentMonthKey, -1), monthlyIncome: 6200, sideIncome: 800 },
+      { monthKey: currentMonthKey, monthlyIncome: 6200, sideIncome: 800 },
     ],
     savingsGoals: [
       {

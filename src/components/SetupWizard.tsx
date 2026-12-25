@@ -64,15 +64,6 @@ export function SetupWizard({
   const [customSpendingPercent, setCustomSpendingPercent] = useState<number>(
     initialProfile.customSpendingPercent,
   );
-  const [currentSavingsText, setCurrentSavingsText] = useState(
-    initialProfile.currentSavings > 0 ? String(initialProfile.currentSavings) : '',
-  );
-  const [savingsGoalName, setSavingsGoalName] = useState(
-    initialProfile.savingsGoalName || 'Emergency Fund',
-  );
-  const [savingsGoalTargetText, setSavingsGoalTargetText] = useState(
-    initialProfile.savingsGoalTarget > 0 ? String(initialProfile.savingsGoalTarget) : '',
-  );
 
   const primaryIncome = Number(monthlyIncomeText) || 0;
   const sideIncome = Number(sideIncomeText) || 0;
@@ -167,17 +158,18 @@ export function SetupWizard({
   }
 
   function handleFinish() {
-    const currentSavings = Math.max(0, Number(currentSavingsText) || 0);
-    const savingsGoalTarget = Math.max(0, Number(savingsGoalTargetText) || 0);
     const profile: BudgetProfile = {
       currency,
       monthlyIncome: Math.max(0, primaryIncome),
       sideIncome: Math.max(0, sideIncome),
       strategyId,
       customSpendingPercent: Math.round(customSpendingPercent),
-      currentSavings,
-      savingsGoalName: savingsGoalName.trim() || 'Emergency Fund',
-      savingsGoalTarget: savingsGoalTarget || Math.round(Math.max(totalCommitments * 6, totalIncome * 3)),
+      currentSavings: Math.max(0, initialProfile.currentSavings || 0),
+      savingsGoalName: initialProfile.savingsGoalName || 'Emergency Fund',
+      savingsGoalTarget:
+        initialProfile.savingsGoalTarget > 0
+          ? initialProfile.savingsGoalTarget
+          : Math.round(Math.max(totalCommitments * 6, totalIncome * 3)),
       onboardingCompleted: true,
     };
     onComplete(profile, commitments);
@@ -196,7 +188,7 @@ export function SetupWizard({
         <div className="flex items-center gap-2.5 shrink-0">
           <BrandMark className="h-8 w-8" />
           <span className="font-bold text-[18px] tracking-[-0.02em] text-[var(--md-on-surface)] whitespace-nowrap">
-            BajetKu
+            DuitFlow
           </span>
         </div>
 
@@ -769,52 +761,6 @@ export function SetupWizard({
                         className="m3-range"
                       />
                     </div>
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-5 border-t m3-divider grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                  <div>
-                    <label htmlFor="wizard-current-savings" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                      Current savings ({currencySymbol})
-                    </label>
-                    <input
-                      id="wizard-current-savings"
-                      type="number"
-                      min="0"
-                      step="any"
-                      placeholder="0"
-                      value={currentSavingsText}
-                      onChange={(e) => setCurrentSavingsText(e.target.value)}
-                      className="m3-input no-spin w-full min-h-[46px] px-3.5 font-num text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="wizard-goal-name" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                      Savings goal
-                    </label>
-                    <input
-                      id="wizard-goal-name"
-                      type="text"
-                      placeholder="Emergency Fund"
-                      value={savingsGoalName}
-                      onChange={(e) => setSavingsGoalName(e.target.value)}
-                      className="m3-input w-full min-h-[46px] px-3.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="wizard-goal-target" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                      Target ({currencySymbol})
-                    </label>
-                    <input
-                      id="wizard-goal-target"
-                      type="number"
-                      min="0"
-                      step="any"
-                      placeholder={String(Math.round(Math.max(totalCommitments * 6, totalIncome * 3)))}
-                      value={savingsGoalTargetText}
-                      onChange={(e) => setSavingsGoalTargetText(e.target.value)}
-                      className="m3-input no-spin w-full min-h-[46px] px-3.5 font-num text-sm"
-                    />
                   </div>
                 </div>
 

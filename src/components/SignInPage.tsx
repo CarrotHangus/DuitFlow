@@ -31,7 +31,7 @@ function GoogleMark() {
 }
 
 /**
- * Clean, illustrative donut preview echoing BajetKu's radial income breakdown
+ * Clean, illustrative donut preview echoing DuitFlow's radial income breakdown
  * without displaying fabricated personal balances.
  */
 function BreakdownIllustration() {
@@ -197,7 +197,7 @@ export function SignInPage({ busy, error, onSignIn }: SignInPageProps) {
           <div className="inline-flex items-center justify-center lg:justify-start gap-3">
             <BrandMark className="h-10 w-10" />
             <span className="text-[22px] font-bold tracking-[-0.03em] text-[var(--md-on-surface)]">
-              BajetKu
+              DuitFlow
             </span>
           </div>
 
@@ -233,7 +233,7 @@ export function SignInPage({ busy, error, onSignIn }: SignInPageProps) {
                 id="sign-in-heading"
                 className="text-[26px] font-bold tracking-[-0.025em] leading-tight text-[var(--md-on-surface)]"
               >
-                Sign in to BajetKu
+                Sign in to DuitFlow
               </h2>
               <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--md-on-surface-variant)]">
                 Sign in with Google to open your personal dashboard and sync your budget across

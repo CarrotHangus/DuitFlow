@@ -8,6 +8,7 @@ import {
   ExpenseCategory,
   ExternalFund,
   ExternalFundCategory,
+  MonthlyIncome,
   MonthlySnapshot,
   SavingsGoal,
   StrategyId,
@@ -136,6 +137,19 @@ export function formatMonthLabel(monthKey: string, includeYear = false): string 
   });
 }
 
+export function getCurrentMonthKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+export function getCurrentDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
   const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
   if (!match) return monthKey;
@@ -143,6 +157,39 @@ export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
+}
+
+export function resolveMonthIncome(
+  profile: BudgetProfile,
+  monthlyIncomes: MonthlyIncome[],
+  monthKey: string,
+): { monthlyIncome: number; sideIncome: number; isCustom: boolean } {
+  const override = monthlyIncomes.find((entry) => entry.monthKey === monthKey);
+  if (override) {
+    return {
+      monthlyIncome: Math.max(0, Number.isFinite(override.monthlyIncome) ? override.monthlyIncome : 0),
+      sideIncome: Math.max(0, Number.isFinite(override.sideIncome) ? override.sideIncome : 0),
+      isCustom: true,
+    };
+  }
+  return {
+    monthlyIncome: Math.max(0, Number.isFinite(profile.monthlyIncome) ? profile.monthlyIncome : 0),
+    sideIncome: Math.max(0, Number.isFinite(profile.sideIncome) ? profile.sideIncome : 0),
+    isCustom: false,
+  };
+}
+
+export function buildProfileForMonth(
+  profile: BudgetProfile,
+  monthlyIncomes: MonthlyIncome[],
+  monthKey: string,
+): BudgetProfile {
+  const resolved = resolveMonthIncome(profile, monthlyIncomes, monthKey);
+  return {
+    ...profile,
+    monthlyIncome: resolved.monthlyIncome,
+    sideIncome: resolved.sideIncome,
+  };
 }
 
 export function formatCurrency(amount: number, currency: CurrencyCode, compact = false): string {

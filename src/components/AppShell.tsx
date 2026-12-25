@@ -53,7 +53,7 @@ export function AppShell({
         <div className="flex items-center gap-2.5 shrink-0">
           <BrandMark className="h-8 w-8 shrink-0" />
           <span className="font-bold text-[16px] lg:text-[19px] tracking-[-0.02em] text-[var(--md-on-surface)] whitespace-nowrap hidden min-[420px]:inline">
-            BajetKu
+            DuitFlow
           </span>
         </div>
 

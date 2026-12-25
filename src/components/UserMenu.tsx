@@ -100,7 +100,7 @@ export function UserMenu({
     };
   }, [open]);
 
-  const displayName = user.displayName || 'BajetKu User';
+  const displayName = user.displayName || 'DuitFlow User';
   const email = user.email || '';
 
   return (

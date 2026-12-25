@@ -30,6 +30,7 @@ import {
   type Expense,
   type ExternalFund,
   type FinanceState,
+  type MonthlyIncome,
   type MonthlySnapshot,
   type SavingsGoal,
 } from '../types/finance';
@@ -242,7 +243,32 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
       };
     });
 
-    return { profile, commitments, expenses, monthlySnapshots, savingsGoals, externalFunds };
+    const monthlyIncomesPath = `users/${uid}/monthlyIncomes`;
+    const monthlyIncomesSnap = await getDocs(
+      query(
+        collection(db, monthlyIncomesPath),
+        where('ownerId', '==', uid),
+        limit(60),
+      ),
+    );
+    const monthlyIncomes: MonthlyIncome[] = monthlyIncomesSnap.docs.map((d) => {
+      const m = d.data();
+      return {
+        monthKey: String(m.monthKey || d.id),
+        monthlyIncome: Number(m.monthlyIncome) || 0,
+        sideIncome: Number(m.sideIncome) || 0,
+      };
+    });
+
+    return {
+      profile,
+      commitments,
+      expenses,
+      monthlySnapshots,
+      monthlyIncomes,
+      savingsGoals,
+      externalFunds,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, userPath);
   }
@@ -251,9 +277,10 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
 export async function saveProfileToCloud(
   uid: string,
   profile: BudgetProfile,
-  existsAlready: boolean,
+  _existsAlready?: boolean,
 ): Promise<void> {
   const path = `users/${uid}`;
+  const docRef = doc(db, 'users', uid);
   const safePayload = {
     ownerId: uid,
     currency: profile.currency,
@@ -268,9 +295,12 @@ export async function saveProfileToCloud(
     updatedAt: serverTimestamp(),
   };
 
+  let op: OperationType = OperationType.GET;
   try {
-    if (existsAlready) {
-      await updateDoc(doc(db, 'users', uid), {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, {
         currency: safePayload.currency,
         monthlyIncome: safePayload.monthlyIncome,
         sideIncome: safePayload.sideIncome,
@@ -283,46 +313,48 @@ export async function saveProfileToCloud(
         updatedAt: safePayload.updatedAt,
       });
     } else {
-      await setDoc(doc(db, 'users', uid), {
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
         ...safePayload,
         createdAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, existsAlready ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, op, path);
   }
 }
 
 export async function upsertCommitmentToCloud(
   uid: string,
   commitment: Commitment,
-  isNew: boolean,
+  _isNew?: boolean,
 ): Promise<void> {
   const path = `users/${uid}/commitments/${commitment.id}`;
+  const docRef = doc(db, 'users', uid, 'commitments', commitment.id);
+  const mutablePayload = {
+    name: sanitizeString(commitment.name, VALIDATION_LIMITS.maxNameLength),
+    amount: clampNum(commitment.amount, 0.01, VALIDATION_LIMITS.maxAmount),
+    category: commitment.category,
+    dueDay: clampNum(Math.round(commitment.dueDay), 1, 31),
+    isPaid: Boolean(commitment.isPaid),
+    updatedAt: serverTimestamp(),
+  };
+  let op: OperationType = OperationType.GET;
   try {
-    if (isNew) {
-      await setDoc(doc(db, 'users', uid, 'commitments', commitment.id), {
-        ownerId: uid,
-        name: sanitizeString(commitment.name, VALIDATION_LIMITS.maxNameLength),
-        amount: clampNum(commitment.amount, 0.01, VALIDATION_LIMITS.maxAmount),
-        category: commitment.category,
-        dueDay: clampNum(Math.round(commitment.dueDay), 1, 31),
-        isPaid: Boolean(commitment.isPaid),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, mutablePayload);
     } else {
-      await updateDoc(doc(db, 'users', uid, 'commitments', commitment.id), {
-        name: sanitizeString(commitment.name, VALIDATION_LIMITS.maxNameLength),
-        amount: clampNum(commitment.amount, 0.01, VALIDATION_LIMITS.maxAmount),
-        category: commitment.category,
-        dueDay: clampNum(Math.round(commitment.dueDay), 1, 31),
-        isPaid: Boolean(commitment.isPaid),
-        updatedAt: serverTimestamp(),
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
+        ownerId: uid,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    handleFirestoreError(error, op, path);
   }
 }
 
@@ -354,33 +386,34 @@ export async function deleteCommitmentFromCloud(uid: string, commitmentId: strin
 export async function upsertExpenseToCloud(
   uid: string,
   expense: Expense,
-  isNew: boolean,
+  _isNew?: boolean,
 ): Promise<void> {
   const path = `users/${uid}/expenses/${expense.id}`;
+  const docRef = doc(db, 'users', uid, 'expenses', expense.id);
+  const mutablePayload = {
+    description: sanitizeString(expense.description, VALIDATION_LIMITS.maxDescriptionLength),
+    amount: clampNum(expense.amount, 0.01, VALIDATION_LIMITS.maxAmount),
+    category: expense.category,
+    date: expense.date,
+    monthKey: expense.monthKey,
+    updatedAt: serverTimestamp(),
+  };
+  let op: OperationType = OperationType.GET;
   try {
-    if (isNew) {
-      await setDoc(doc(db, 'users', uid, 'expenses', expense.id), {
-        ownerId: uid,
-        description: sanitizeString(expense.description, VALIDATION_LIMITS.maxDescriptionLength),
-        amount: clampNum(expense.amount, 0.01, VALIDATION_LIMITS.maxAmount),
-        category: expense.category,
-        date: expense.date,
-        monthKey: expense.monthKey,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, mutablePayload);
     } else {
-      await updateDoc(doc(db, 'users', uid, 'expenses', expense.id), {
-        description: sanitizeString(expense.description, VALIDATION_LIMITS.maxDescriptionLength),
-        amount: clampNum(expense.amount, 0.01, VALIDATION_LIMITS.maxAmount),
-        category: expense.category,
-        date: expense.date,
-        monthKey: expense.monthKey,
-        updatedAt: serverTimestamp(),
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
+        ownerId: uid,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    handleFirestoreError(error, op, path);
   }
 }
 
@@ -396,69 +429,70 @@ export async function deleteExpenseFromCloud(uid: string, expenseId: string): Pr
 export async function upsertMonthlySnapshotToCloud(
   uid: string,
   snapshot: MonthlySnapshot,
-  isNew: boolean,
+  _isNew?: boolean,
 ): Promise<void> {
   const path = `users/${uid}/monthlySnapshots/${snapshot.monthKey}`;
+  const docRef = doc(db, 'users', uid, 'monthlySnapshots', snapshot.monthKey);
+  const mutablePayload = {
+    income: clampNum(snapshot.income, 0, VALIDATION_LIMITS.maxIncome),
+    commitmentsTotal: clampNum(snapshot.commitmentsTotal, 0, VALIDATION_LIMITS.maxIncome),
+    spendingTotal: clampNum(snapshot.spendingTotal, 0, VALIDATION_LIMITS.maxIncome),
+    savingsActual: clampNum(snapshot.savingsActual, -VALIDATION_LIMITS.maxIncome, VALIDATION_LIMITS.maxIncome),
+    updatedAt: serverTimestamp(),
+  };
+  let op: OperationType = OperationType.GET;
   try {
-    if (isNew) {
-      await setDoc(doc(db, 'users', uid, 'monthlySnapshots', snapshot.monthKey), {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, mutablePayload);
+    } else {
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
         ownerId: uid,
         monthKey: snapshot.monthKey,
-        income: clampNum(snapshot.income, 0, VALIDATION_LIMITS.maxIncome),
-        commitmentsTotal: clampNum(snapshot.commitmentsTotal, 0, VALIDATION_LIMITS.maxIncome),
-        spendingTotal: clampNum(snapshot.spendingTotal, 0, VALIDATION_LIMITS.maxIncome),
-        savingsActual: clampNum(snapshot.savingsActual, -VALIDATION_LIMITS.maxIncome, VALIDATION_LIMITS.maxIncome),
+        ...mutablePayload,
         createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(doc(db, 'users', uid, 'monthlySnapshots', snapshot.monthKey), {
-        income: clampNum(snapshot.income, 0, VALIDATION_LIMITS.maxIncome),
-        commitmentsTotal: clampNum(snapshot.commitmentsTotal, 0, VALIDATION_LIMITS.maxIncome),
-        spendingTotal: clampNum(snapshot.spendingTotal, 0, VALIDATION_LIMITS.maxIncome),
-        savingsActual: clampNum(snapshot.savingsActual, -VALIDATION_LIMITS.maxIncome, VALIDATION_LIMITS.maxIncome),
-        updatedAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    handleFirestoreError(error, op, path);
   }
 }
 
 export async function upsertSavingsGoalToCloud(
   uid: string,
   goal: SavingsGoal,
-  isNew: boolean,
+  _isNew?: boolean,
 ): Promise<void> {
   const path = `users/${uid}/savingsGoals/${goal.id}`;
+  const docRef = doc(db, 'users', uid, 'savingsGoals', goal.id);
+  const mutablePayload = {
+    name: sanitizeString(goal.name, VALIDATION_LIMITS.maxNameLength),
+    targetAmount: clampNum(goal.targetAmount, 0.01, VALIDATION_LIMITS.maxSavings),
+    currentAmount: clampNum(goal.currentAmount, 0, VALIDATION_LIMITS.maxSavings),
+    monthlyAllocation: clampNum(goal.monthlyAllocation, 0, VALIDATION_LIMITS.maxIncome),
+    category: goal.category,
+    targetDate: goal.targetDate || '',
+    priority: clampNum(Math.round(goal.priority), 1, 999),
+    updatedAt: serverTimestamp(),
+  };
+  let op: OperationType = OperationType.GET;
   try {
-    if (isNew) {
-      await setDoc(doc(db, 'users', uid, 'savingsGoals', goal.id), {
-        ownerId: uid,
-        name: sanitizeString(goal.name, VALIDATION_LIMITS.maxNameLength),
-        targetAmount: clampNum(goal.targetAmount, 0.01, VALIDATION_LIMITS.maxSavings),
-        currentAmount: clampNum(goal.currentAmount, 0, VALIDATION_LIMITS.maxSavings),
-        monthlyAllocation: clampNum(goal.monthlyAllocation, 0, VALIDATION_LIMITS.maxIncome),
-        category: goal.category,
-        targetDate: goal.targetDate || '',
-        priority: clampNum(Math.round(goal.priority), 1, 999),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, mutablePayload);
     } else {
-      await updateDoc(doc(db, 'users', uid, 'savingsGoals', goal.id), {
-        name: sanitizeString(goal.name, VALIDATION_LIMITS.maxNameLength),
-        targetAmount: clampNum(goal.targetAmount, 0.01, VALIDATION_LIMITS.maxSavings),
-        currentAmount: clampNum(goal.currentAmount, 0, VALIDATION_LIMITS.maxSavings),
-        monthlyAllocation: clampNum(goal.monthlyAllocation, 0, VALIDATION_LIMITS.maxIncome),
-        category: goal.category,
-        targetDate: goal.targetDate || '',
-        priority: clampNum(Math.round(goal.priority), 1, 999),
-        updatedAt: serverTimestamp(),
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
+        ownerId: uid,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    handleFirestoreError(error, op, path);
   }
 }
 
@@ -474,9 +508,10 @@ export async function deleteSavingsGoalFromCloud(uid: string, goalId: string): P
 export async function upsertExternalFundToCloud(
   uid: string,
   fund: ExternalFund,
-  isNew: boolean,
+  _isNew?: boolean,
 ): Promise<void> {
   const path = `users/${uid}/externalFunds/${fund.id}`;
+  const docRef = doc(db, 'users', uid, 'externalFunds', fund.id);
   const payload = {
     name: sanitizeString(fund.name, VALIDATION_LIMITS.maxNameLength),
     institution: sanitizeString(fund.institution, VALIDATION_LIMITS.maxNameLength),
@@ -486,18 +521,22 @@ export async function upsertExternalFundToCloud(
     note: sanitizeString(fund.note, VALIDATION_LIMITS.maxDescriptionLength),
     updatedAt: serverTimestamp(),
   };
+  let op: OperationType = OperationType.GET;
   try {
-    if (isNew) {
-      await setDoc(doc(db, 'users', uid, 'externalFunds', fund.id), {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, payload);
+    } else {
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
         ownerId: uid,
         ...payload,
         createdAt: serverTimestamp(),
       });
-    } else {
-      await updateDoc(doc(db, 'users', uid, 'externalFunds', fund.id), payload);
     }
   } catch (error) {
-    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    handleFirestoreError(error, op, path);
   }
 }
 
@@ -505,6 +544,47 @@ export async function deleteExternalFundFromCloud(uid: string, fundId: string): 
   const path = `users/${uid}/externalFunds/${fundId}`;
   try {
     await deleteDoc(doc(db, 'users', uid, 'externalFunds', fundId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertMonthlyIncomeToCloud(
+  uid: string,
+  entry: MonthlyIncome,
+  _isNew?: boolean,
+): Promise<void> {
+  const path = `users/${uid}/monthlyIncomes/${entry.monthKey}`;
+  const docRef = doc(db, 'users', uid, 'monthlyIncomes', entry.monthKey);
+  const mutablePayload = {
+    monthlyIncome: clampNum(entry.monthlyIncome, 0, VALIDATION_LIMITS.maxIncome),
+    sideIncome: clampNum(entry.sideIncome, 0, VALIDATION_LIMITS.maxIncome),
+    updatedAt: serverTimestamp(),
+  };
+  let op: OperationType = OperationType.GET;
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, mutablePayload);
+    } else {
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
+        ownerId: uid,
+        monthKey: entry.monthKey,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, op, path);
+  }
+}
+
+export async function deleteMonthlyIncomeFromCloud(uid: string, monthKey: string): Promise<void> {
+  const path = `users/${uid}/monthlyIncomes/${monthKey}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'monthlyIncomes', monthKey));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -592,6 +672,17 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
         balance: clampNum(f.balance, 0, VALIDATION_LIMITS.maxSavings),
         annualReturnRate: clampNum(f.annualReturnRate, 0, VALIDATION_LIMITS.maxAnnualReturnRate),
         note: sanitizeString(f.note, VALIDATION_LIMITS.maxDescriptionLength),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const m of (state.monthlyIncomes ?? []).slice(0, 24)) {
+      batch.set(doc(db, 'users', uid, 'monthlyIncomes', m.monthKey), {
+        ownerId: uid,
+        monthKey: m.monthKey,
+        monthlyIncome: clampNum(m.monthlyIncome, 0, VALIDATION_LIMITS.maxIncome),
+        sideIncome: clampNum(m.sideIncome, 0, VALIDATION_LIMITS.maxIncome),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

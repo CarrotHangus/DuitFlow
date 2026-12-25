@@ -21,6 +21,7 @@ export function loadLocalState(): FinanceState | null {
       commitments: Array.isArray(parsed.commitments) ? parsed.commitments : [],
       expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
       monthlySnapshots: Array.isArray(parsed.monthlySnapshots) ? parsed.monthlySnapshots : [],
+      monthlyIncomes: Array.isArray(parsed.monthlyIncomes) ? parsed.monthlyIncomes : [],
       savingsGoals,
       externalFunds: Array.isArray(parsed.externalFunds) ? parsed.externalFunds : [],
     };

@@ -10,7 +10,6 @@ import {
   formatCurrency,
   summarizeSavingsGoals,
   type BudgetSummary,
-  type CategoryBudgetAllocation,
 } from '../utils/budget';
 import { SavingsGoalsHub } from './SavingsGoalsSection';
 import { ExternalFundsSection } from './ExternalFundsSection';
@@ -19,7 +18,6 @@ interface PlanViewProps {
   profile: BudgetProfile;
   currentMonthKey: string;
   summary: BudgetSummary;
-  categoryAllocations: CategoryBudgetAllocation[];
   savingsGoals: SavingsGoal[];
   externalFunds: ExternalFund[];
   onUpdateStrategy: (strategyId: StrategyId, customSpendingPercent: number) => void;
@@ -38,7 +36,6 @@ export function PlanView({
   profile,
   currentMonthKey,
   summary,
-  categoryAllocations,
   savingsGoals,
   externalFunds,
   onUpdateStrategy,
@@ -92,59 +89,7 @@ export function PlanView({
         onAutoSplit={onAutoSplitGoals}
       />
 
-      {/* 2. Suggested Limits by Category */}
-      <section className="m3-card p-6 sm:p-7">
-        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-5">
-          <div>
-            <h2 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--md-on-surface)]">
-              Suggested Limits by Category
-            </h2>
-            <p className="text-xs text-[var(--md-on-surface-variant)] mt-0.5">
-              Recommended cap for each spending category vs what you have logged so far.
-            </p>
-          </div>
-          <span className="text-xs font-num text-[var(--md-on-surface-variant)] shrink-0">
-            Total target:{' '}
-            <strong className="text-[var(--md-on-surface)]">
-              {formatCurrency(summary.suggestedSpending, currency)}
-            </strong>
-          </span>
-        </div>
-
-        <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
-          {categoryAllocations.map((item) => {
-            const over = item.actualAmount > item.suggestedAmount && item.suggestedAmount > 0;
-            return (
-              <li key={item.category}>
-                <div className="flex items-baseline justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[var(--md-on-surface)]">{item.label}</span>
-                  <span className="font-num text-[var(--md-on-surface-variant)]">
-                    <span
-                      className={`font-bold ${
-                        over ? 'text-[var(--md-error)]' : 'text-[var(--md-on-surface)]'
-                      }`}
-                    >
-                      {formatCurrency(item.actualAmount, currency)}
-                    </span>{' '}
-                    / {formatCurrency(item.suggestedAmount, currency)}
-                  </span>
-                </div>
-                <div className="h-2.5 w-full rounded-full bg-[var(--md-surface-high)] overflow-hidden flex items-center">
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
-                    style={{
-                      width: `${Math.min(100, item.percentUsed)}%`,
-                      backgroundColor: over ? 'var(--md-error)' : 'var(--md-primary)',
-                    }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      {/* 3. External Saving Funds (ASB, Tabung Haji, EPF, Fixed Deposit, etc.) */}
+      {/* 2. External Saving Funds (ASB, Tabung Haji, EPF, Fixed Deposit, etc.) */}
       <ExternalFundsSection
         currency={currency}
         funds={externalFunds}
@@ -154,7 +99,7 @@ export function PlanView({
         onAdjustBalance={onAdjustFundBalance}
       />
 
-      {/* 4. Expressive morphing strategy cards */}
+      {/* 3. Expressive morphing strategy cards */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {suggestions.map((opt) => {
           const active = profile.strategyId === opt.id;
@@ -245,7 +190,7 @@ export function PlanView({
         })}
       </section>
 
-      {/* 5. Custom Allocation Slider & Reset Card */}
+      {/* 4. Custom Allocation Slider & Reset Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <section className="m3-card lg:col-span-8 p-6 sm:p-7">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">

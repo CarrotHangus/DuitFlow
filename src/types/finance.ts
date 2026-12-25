@@ -102,11 +102,18 @@ export interface ExternalFund {
   note: string;
 }
 
+export interface MonthlyIncome {
+  monthKey: string; // YYYY-MM
+  monthlyIncome: number;
+  sideIncome: number;
+}
+
 export interface FinanceState {
   profile: BudgetProfile;
   commitments: Commitment[];
   expenses: Expense[];
   monthlySnapshots: MonthlySnapshot[];
+  monthlyIncomes: MonthlyIncome[];
   savingsGoals: SavingsGoal[];
   externalFunds: ExternalFund[];
 }
