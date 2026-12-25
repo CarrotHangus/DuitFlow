@@ -24,6 +24,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerified()
+        && request.auth.token.email == 'harith.shariffudin@gmail.com';
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -84,6 +89,20 @@ service cloud.firestore {
       return cat is string && cat.size() <= 20 && cat in [
         'bnpl', 'credit_card', 'device', 'furniture', 'vehicle', 'personal_loan', 'other'
       ];
+    }
+
+    function isValidFeedbackType(t) {
+      return t is string && t.size() <= 16 && t in ['bug', 'feedback', 'feature'];
+    }
+
+    function isValidFeedbackPage(p) {
+      return p is string && p.size() <= 24 && p in [
+        'dashboard', 'commitments', 'spending', 'plan', 'settings', 'general'
+      ];
+    }
+
+    function isValidFeedbackStatus(s) {
+      return s is string && s.size() <= 16 && s in ['open', 'in_review', 'resolved', 'closed'];
     }
 
     function isValidMonthKeyList(list) {
@@ -277,6 +296,28 @@ service cloud.firestore {
         && isFiniteNonNegative(data.balance, 1000000000)
         && isFiniteRange(data.annualReturnRate, 0, 100)
         && data.note is string && data.note.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll([
+          'ownerId', 'userEmail', 'userName', 'type', 'title',
+          'description', 'page', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'userEmail', 'userName', 'type', 'title',
+          'description', 'page', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160
+        && data.userName is string && data.userName.size() <= 80
+        && isValidFeedbackType(data.type)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
+        && isValidFeedbackPage(data.page)
+        && isValidFeedbackStatus(data.status)
+        && data.adminNote is string && data.adminNote.size() <= 1000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -522,6 +563,53 @@ service cloud.firestore {
 
         allow delete: if isVerified() && isValidId(userId) && isValidMonthKey(monthKey) && isOwner(userId) && existing().ownerId == request.auth.uid;
       }
+    }
+
+    // --- User Feedback & Bug Submissions ---
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isSignedIn() && (
+        isAdmin() || (resource != null && existing().ownerId == request.auth.uid)
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() || (isVerified() && resource.data.ownerId == request.auth.uid)
+      );
+
+      allow create: if isVerified()
+        && isValidId(feedbackId)
+        && isValidFeedback(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().status == 'open'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(feedbackId)
+        && isValidFeedback(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().userEmail == existing().userEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])
+          ) || (
+            existing().ownerId == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status == existing().status
+            && incoming().adminNote == existing().adminNote
+            && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'description', 'page', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(feedbackId)
+        && (
+          isAdmin() || (existing().ownerId == request.auth.uid && existing().status == 'open')
+        );
     }
   }
 }

@@ -41,7 +41,39 @@ export type ExternalFundCategory =
   | 'bank'
   | 'other';
 
-export type AppView = 'dashboard' | 'commitments' | 'spending' | 'plan' | 'settings';
+export type AppView =
+  | 'dashboard'
+  | 'commitments'
+  | 'spending'
+  | 'plan'
+  | 'settings'
+  | 'feedback'
+  | 'admin-feedback';
+
+export type FeedbackType = 'bug' | 'feedback' | 'feature';
+export type FeedbackPage =
+  | 'dashboard'
+  | 'commitments'
+  | 'spending'
+  | 'plan'
+  | 'settings'
+  | 'general';
+export type FeedbackStatus = 'open' | 'in_review' | 'resolved' | 'closed';
+
+export interface FeedbackItem {
+  id: string;
+  ownerId: string;
+  userEmail: string;
+  userName: string;
+  type: FeedbackType;
+  title: string;
+  description: string;
+  page: FeedbackPage;
+  status: FeedbackStatus;
+  adminNote: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
 
 export interface BudgetProfile {
   currency: CurrencyCode;
@@ -233,4 +265,32 @@ export const VALIDATION_LIMITS = {
   maxPaidMonthsList: 120,
   maxNameLength: 80,
   maxDescriptionLength: 120,
+  maxFeedbackTitleLength: 100,
+  maxFeedbackDescriptionLength: 2000,
+  maxFeedbackAdminNoteLength: 1000,
+  maxFeedbackEmailLength: 160,
 } as const;
+
+export const ADMIN_EMAIL = 'harith.shariffudin@gmail.com';
+
+export const FEEDBACK_TYPES: { id: FeedbackType; label: string; hint: string }[] = [
+  { id: 'bug', label: 'Bug Report', hint: 'Something broke or looks wrong' },
+  { id: 'feedback', label: 'Feedback', hint: 'Share your thoughts or UX notes' },
+  { id: 'feature', label: 'Feature Idea', hint: 'Suggest something new to add' },
+];
+
+export const FEEDBACK_PAGES: { id: FeedbackPage; label: string }[] = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'commitments', label: 'Commitments' },
+  { id: 'spending', label: 'Spending' },
+  { id: 'plan', label: 'Savings Plan' },
+  { id: 'settings', label: 'Account Settings' },
+  { id: 'general', label: 'General / Other' },
+];
+
+export const FEEDBACK_STATUSES: { id: FeedbackStatus; label: string }[] = [
+  { id: 'open', label: 'Open' },
+  { id: 'in_review', label: 'In Review' },
+  { id: 'resolved', label: 'Resolved' },
+  { id: 'closed', label: 'Closed' },
+];

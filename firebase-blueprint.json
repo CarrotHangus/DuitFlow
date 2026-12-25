@@ -547,6 +547,89 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FeedbackItem": {
+      "title": "FeedbackItem",
+      "description": "User-submitted bug report, feedback, or feature request stored in the shared feedback collection with owner/admin access control.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the submitter.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Verified email address of the submitter.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name of the submitter.",
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "description": "Submission type.",
+          "enum": ["bug", "feedback", "feature"],
+          "maxLength": 16
+        },
+        "title": {
+          "type": "string",
+          "description": "Short summary title of the submission.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed description or steps to reproduce.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "page": {
+          "type": "string",
+          "description": "App section related to the feedback.",
+          "enum": ["dashboard", "commitments", "spending", "plan", "settings", "general"],
+          "maxLength": 24
+        },
+        "status": {
+          "type": "string",
+          "description": "Triage status managed by the administrator.",
+          "enum": ["open", "in_review", "resolved", "closed"],
+          "maxLength": 16
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note or reply written by the administrator.",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "userEmail",
+        "userName",
+        "type",
+        "title",
+        "description",
+        "page",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -581,6 +664,10 @@
     "/users/{userId}/monthlyIncomes/{monthKey}": {
       "schema": { "$ref": "#/entities/MonthlyIncome" },
       "description": "Stores per-month income overrides so editing one month does not alter other months."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackItem" },
+      "description": "Stores user-submitted feedback, bug reports, and feature requests. Users can submit and view their own entries; only the verified admin can view and triage all submissions."
     }
   }
 }

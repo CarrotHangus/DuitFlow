@@ -24,11 +24,16 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
+  ADMIN_EMAIL,
   VALIDATION_LIMITS,
   type BudgetProfile,
   type Commitment,
   type Expense,
   type ExternalFund,
+  type FeedbackItem,
+  type FeedbackPage,
+  type FeedbackStatus,
+  type FeedbackType,
   type FinanceState,
   type InstallmentPlan,
   type MonthlyIncome,
@@ -893,5 +898,160 @@ export async function eraseAllUserDataFromCloud(uid: string): Promise<void> {
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, userPath);
+  }
+}
+
+export function isAdminUser(user: Pick<User, 'email' | 'emailVerified'> | null | undefined): boolean {
+  if (!user || !user.emailVerified || !user.email) return false;
+  return user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+}
+
+function sanitizeMultiline(input: string, maxLen: number): string {
+  return String(input ?? '').replace(/\r\n/g, '\n').trim().slice(0, maxLen);
+}
+
+function toEpochMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'object' && value !== null && 'toMillis' in value) {
+    const fn = (value as { toMillis?: unknown }).toMillis;
+    if (typeof fn === 'function') {
+      const ms = (fn as () => number).call(value);
+      return Number.isFinite(ms) ? ms : 0;
+    }
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return 0;
+}
+
+function mapFeedbackDoc(id: string, raw: Record<string, unknown>): FeedbackItem {
+  const rawType = raw.type;
+  const type: FeedbackType =
+    rawType === 'bug' || rawType === 'feature' || rawType === 'feedback' ? rawType : 'feedback';
+
+  const rawPage = raw.page;
+  const page: FeedbackPage =
+    rawPage === 'dashboard' ||
+    rawPage === 'commitments' ||
+    rawPage === 'spending' ||
+    rawPage === 'plan' ||
+    rawPage === 'settings' ||
+    rawPage === 'general'
+      ? rawPage
+      : 'general';
+
+  const rawStatus = raw.status;
+  const status: FeedbackStatus =
+    rawStatus === 'open' ||
+    rawStatus === 'in_review' ||
+    rawStatus === 'resolved' ||
+    rawStatus === 'closed'
+      ? rawStatus
+      : 'open';
+
+  return {
+    id,
+    ownerId: typeof raw.ownerId === 'string' ? raw.ownerId : '',
+    userEmail: typeof raw.userEmail === 'string' ? raw.userEmail : '',
+    userName: typeof raw.userName === 'string' ? raw.userName : '',
+    type,
+    title: typeof raw.title === 'string' ? raw.title : '',
+    description: typeof raw.description === 'string' ? raw.description : '',
+    page,
+    status,
+    adminNote: typeof raw.adminNote === 'string' ? raw.adminNote : '',
+    createdAtMs: toEpochMs(raw.createdAt),
+    updatedAtMs: toEpochMs(raw.updatedAt),
+  };
+}
+
+export async function submitFeedbackToCloud(
+  user: User,
+  payload: {
+    id: string;
+    type: FeedbackType;
+    title: string;
+    description: string;
+    page: FeedbackPage;
+  },
+): Promise<void> {
+  const path = `feedback/${payload.id}`;
+  const docRef = doc(db, 'feedback', payload.id);
+  const safeTitle = sanitizeString(payload.title, VALIDATION_LIMITS.maxFeedbackTitleLength);
+  const safeDesc = sanitizeMultiline(
+    payload.description,
+    VALIDATION_LIMITS.maxFeedbackDescriptionLength,
+  );
+  const safeEmail = sanitizeString(user.email || '', VALIDATION_LIMITS.maxFeedbackEmailLength);
+  const safeName = sanitizeString(user.displayName || '', VALIDATION_LIMITS.maxNameLength);
+
+  try {
+    await setDoc(docRef, {
+      ownerId: user.uid,
+      userEmail: safeEmail,
+      userName: safeName,
+      type: payload.type,
+      title: safeTitle,
+      description: safeDesc,
+      page: payload.page,
+      status: 'open',
+      adminNote: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchMyFeedbackFromCloud(uid: string): Promise<FeedbackItem[]> {
+  const path = 'feedback';
+  try {
+    const snap = await getDocs(
+      query(collection(db, path), where('ownerId', '==', uid), limit(100)),
+    );
+    return snap.docs
+      .map((d) => mapFeedbackDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAllFeedbackFromCloud(): Promise<FeedbackItem[]> {
+  const path = 'feedback';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(200)));
+    return snap.docs
+      .map((d) => mapFeedbackDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateFeedbackByAdminInCloud(
+  feedbackId: string,
+  status: FeedbackStatus,
+  adminNote: string,
+): Promise<void> {
+  const path = `feedback/${feedbackId}`;
+  const safeNote = sanitizeMultiline(adminNote, VALIDATION_LIMITS.maxFeedbackAdminNoteLength);
+  try {
+    await updateDoc(doc(db, 'feedback', feedbackId), {
+      status,
+      adminNote: safeNote,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFeedbackFromCloud(feedbackId: string): Promise<void> {
+  const path = `feedback/${feedbackId}`;
+  try {
+    await deleteDoc(doc(db, 'feedback', feedbackId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

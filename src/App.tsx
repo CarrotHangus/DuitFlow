@@ -8,6 +8,7 @@ import type {
   CurrencyCode,
   Expense,
   ExternalFund,
+  FeedbackPage,
   FinanceState,
   InstallmentPlan,
   MonthlyIncome,
@@ -51,6 +52,7 @@ import {
   deleteSavingsGoalFromCloud,
   eraseAllUserDataFromCloud,
   fetchUserFinanceData,
+  isAdminUser,
   saveProfileToCloud,
   seedFullStateToCloud,
   signInWithGoogle,
@@ -76,6 +78,8 @@ import { AccountSettingsView } from './components/AccountSettingsView';
 import { BrandMark } from './components/BrandMark';
 import { SignInPage } from './components/SignInPage';
 import { LegalPage, resolveLegalRoute, type LegalDoc } from './components/LegalPage';
+import { FeedbackView } from './components/FeedbackView';
+import { AdminFeedbackView } from './components/AdminFeedbackView';
 
 function DuitFlowApp() {
   const [state, setState] = useState<FinanceState>(() => createEmptyState());
@@ -90,6 +94,16 @@ function DuitFlowApp() {
   const [legalDoc, setLegalDoc] = useState<LegalDoc | null>(() =>
     resolveLegalRoute(window.location.pathname, window.location.hash),
   );
+  const [feedbackOriginPage, setFeedbackOriginPage] = useState<FeedbackPage>('dashboard');
+
+  const isAdmin = isAdminUser(user);
+
+  function handleNavigate(nextView: AppView) {
+    if (nextView === 'feedback' && activeView !== 'feedback' && activeView !== 'admin-feedback') {
+      setFeedbackOriginPage(activeView);
+    }
+    setActiveView(nextView);
+  }
 
   const cloudProfileExistsRef = useRef(false);
   const stateRef = useRef(state);
@@ -877,8 +891,9 @@ function DuitFlowApp() {
         activeView={activeView}
         currentMonthKey={currentMonthKey}
         user={user}
+        isAdmin={isAdmin}
         syncBusy={syncBusy}
-        onNavigate={setActiveView}
+        onNavigate={handleNavigate}
         onShiftMonth={(delta) => setCurrentMonthKey((m) => shiftMonthKey(m, delta))}
         onSignOut={handleSignOut}
       >
@@ -967,6 +982,26 @@ function DuitFlowApp() {
               onLoadDemo={handleLoadDemo}
               onResetAll={() => void handleResetAll()}
               onOpenLegal={(doc) => navigateLegal(doc)}
+            />
+          )}
+
+          {activeView === 'feedback' && (
+            <FeedbackView
+              user={user}
+              isAdmin={isAdmin}
+              defaultPage={feedbackOriginPage}
+              onBack={() => handleNavigate('dashboard')}
+              onOpenAdminInbox={() => handleNavigate('admin-feedback')}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeView === 'admin-feedback' && (
+            <AdminFeedbackView
+              isAdmin={isAdmin}
+              onBack={() => handleNavigate('dashboard')}
+              onOpenSubmitForm={() => handleNavigate('feedback')}
+              onNotify={showToast}
             />
           )}
       </AppShell>

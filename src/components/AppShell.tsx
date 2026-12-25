@@ -2,7 +2,9 @@ import React from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Inbox,
   LayoutDashboard,
+  MessageSquarePlus,
   PieChart,
   Receipt,
   Wallet,
@@ -17,6 +19,7 @@ interface AppShellProps {
   activeView: AppView;
   currentMonthKey: string;
   user: User;
+  isAdmin: boolean;
   syncBusy: boolean;
   onNavigate: (view: AppView) => void;
   onShiftMonth: (delta: number) => void;
@@ -35,6 +38,7 @@ export function AppShell({
   activeView,
   currentMonthKey,
   user,
+  isAdmin,
   syncBusy,
   onNavigate,
   onShiftMonth,
@@ -79,8 +83,8 @@ export function AppShell({
           })}
         </nav>
 
-        {/* Right Action Cluster: Month Switcher + Profile Menu */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right Action Cluster: Month Switcher + Feedback (+ Admin Inbox) + Profile Menu */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div className="inline-flex items-center rounded-full bg-[var(--md-surface-low)] border border-[var(--md-outline-variant)]/50 p-0.5">
             <button
               type="button"
@@ -105,6 +109,40 @@ export function AppShell({
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
+
+          <button
+            type="button"
+            data-testid="header-feedback-btn"
+            aria-label="Feedback & Bug Reports"
+            title="Feedback & Bug Reports"
+            onClick={() => onNavigate('feedback')}
+            className={`min-h-[34px] min-w-[34px] xl:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-full border text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              activeView === 'feedback'
+                ? 'bg-[var(--md-primary-container)] border-[var(--md-primary)]/40 text-[var(--md-on-primary-container)]'
+                : 'bg-[var(--md-surface-low)] border-[var(--md-outline-variant)]/50 text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)] hover:text-[var(--md-on-surface)]'
+            }`}
+          >
+            <MessageSquarePlus className="h-4 w-4 shrink-0" />
+            <span className="hidden xl:inline">Feedback</span>
+          </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              data-testid="header-admin-feedback-btn"
+              aria-label="Admin Feedback Inbox"
+              title="View all feedback (Admin)"
+              onClick={() => onNavigate('admin-feedback')}
+              className={`min-h-[34px] min-w-[34px] xl:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-full border text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeView === 'admin-feedback'
+                  ? 'bg-[var(--md-primary)] border-[var(--md-primary)] text-[var(--md-on-primary)]'
+                  : 'bg-[var(--md-surface-low)] border-[var(--md-outline-variant)]/50 text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)] hover:text-[var(--md-on-surface)]'
+              }`}
+            >
+              <Inbox className="h-4 w-4 shrink-0" />
+              <span className="hidden xl:inline">Inbox</span>
+            </button>
+          )}
 
           <UserMenu
             user={user}
