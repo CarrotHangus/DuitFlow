@@ -143,3 +143,9 @@ npx tsx --test src/utils/budget.test.ts src/utils/pieCallouts.test.ts
 - All financial records are stored under `users/{uid}` in Cloud Firestore and protected by owner-only rules in `firestore.rules`.
 - The app requires sign-in before accessing the tracker; signing out clears cached local state.
 - Full data reset deletes both cached browser data and all user subcollections in Firestore.
+
+---
+
+##License
+
+This project is licensed under the MIT License - see the LICENSE file for details.
