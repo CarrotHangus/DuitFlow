@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -22,6 +22,7 @@ import {
 } from '../types/finance';
 import { PIXEL_PALETTES, useTheme } from '../lib/theme';
 import { UserAvatar } from './UserMenu';
+import type { LegalDoc } from './LegalPage';
 
 const CURRENCIES: CurrencyCode[] = ['MYR', 'USD', 'SGD', 'GBP', 'EUR'];
 
@@ -42,6 +43,7 @@ interface AccountSettingsViewProps {
   onExportData: () => void;
   onLoadDemo: () => void;
   onResetAll: () => void;
+  onOpenLegal: (doc: LegalDoc) => void;
 }
 
 export function AccountSettingsView({
@@ -59,9 +61,18 @@ export function AccountSettingsView({
   onExportData,
   onLoadDemo,
   onResetAll,
+  onOpenLegal,
 }: AccountSettingsViewProps) {
   const { theme, palette, setTheme, setPalette } = useTheme();
   const [confirmReset, setConfirmReset] = useState(false);
+
+  function handleLegalClick(doc: LegalDoc) {
+    return (e: MouseEvent<HTMLAnchorElement>) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      onOpenLegal(doc);
+    };
+  }
 
   return (
     <div data-testid="account-settings-view" className="space-y-5 max-w-4xl mx-auto w-full">
@@ -359,6 +370,24 @@ export function AccountSettingsView({
           )}
         </div>
       </section>
+
+      <footer className="pt-2 pb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-[var(--md-on-surface-variant)]">
+        <a
+          href="/privacy"
+          onClick={handleLegalClick('privacy')}
+          className="font-semibold hover:text-[var(--md-on-surface)] hover:underline"
+        >
+          Privacy Policy
+        </a>
+        <span aria-hidden="true">·</span>
+        <a
+          href="/terms"
+          onClick={handleLegalClick('terms')}
+          className="font-semibold hover:text-[var(--md-on-surface)] hover:underline"
+        >
+          Terms of Service
+        </a>
+      </footer>
     </div>
   );
 }

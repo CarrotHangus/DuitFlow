@@ -75,6 +75,7 @@ import { PlanView } from './components/PlanView';
 import { AccountSettingsView } from './components/AccountSettingsView';
 import { BrandMark } from './components/BrandMark';
 import { SignInPage } from './components/SignInPage';
+import { LegalPage, resolveLegalRoute, type LegalDoc } from './components/LegalPage';
 
 function DuitFlowApp() {
   const [state, setState] = useState<FinanceState>(() => createEmptyState());
@@ -86,6 +87,9 @@ function DuitFlowApp() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [legalDoc, setLegalDoc] = useState<LegalDoc | null>(() =>
+    resolveLegalRoute(window.location.pathname, window.location.hash),
+  );
 
   const cloudProfileExistsRef = useRef(false);
   const stateRef = useRef(state);
@@ -103,10 +107,42 @@ function DuitFlowApp() {
     }
   }, [state, user]);
 
-  // Reset scroll to top on screen or tab transitions
+  // Reset scroll to top on screen, legal page, or tab transitions
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [activeView, user]);
+  }, [activeView, user, legalDoc]);
+
+  // Keep legal route synced with browser back/forward navigation and hash links
+  useEffect(() => {
+    function syncLegalRoute() {
+      setLegalDoc(resolveLegalRoute(window.location.pathname, window.location.hash));
+    }
+    window.addEventListener('popstate', syncLegalRoute);
+    window.addEventListener('hashchange', syncLegalRoute);
+    return () => {
+      window.removeEventListener('popstate', syncLegalRoute);
+      window.removeEventListener('hashchange', syncLegalRoute);
+    };
+  }, []);
+
+  // Update page title when viewing public legal pages
+  useEffect(() => {
+    if (legalDoc === 'privacy') {
+      document.title = 'Privacy Policy — DuitFlow';
+    } else if (legalDoc === 'terms') {
+      document.title = 'Terms of Service — DuitFlow';
+    } else {
+      document.title = 'DuitFlow — Monthly Financial Tracker';
+    }
+  }, [legalDoc]);
+
+  function navigateLegal(target: LegalDoc | 'home') {
+    const nextPath = target === 'privacy' ? '/privacy' : target === 'terms' ? '/terms' : '/';
+    if (window.location.pathname !== nextPath || window.location.hash) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setLegalDoc(target === 'home' ? null : target);
+  }
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -789,6 +825,17 @@ function DuitFlowApp() {
     }
   }
 
+  // Public legal pages must always be accessible without requiring sign-in
+  if (legalDoc) {
+    return (
+      <LegalPage
+        doc={legalDoc}
+        isSignedIn={Boolean(user)}
+        onNavigate={navigateLegal}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div
@@ -809,6 +856,7 @@ function DuitFlowApp() {
           busy={signingIn}
           error={authError}
           onSignIn={() => void handleSignIn()}
+          onOpenLegal={(doc) => navigateLegal(doc)}
         />
         {toast && (
           <div
@@ -918,6 +966,7 @@ function DuitFlowApp() {
               onExportData={handleExportData}
               onLoadDemo={handleLoadDemo}
               onResetAll={() => void handleResetAll()}
+              onOpenLegal={(doc) => navigateLegal(doc)}
             />
           )}
       </AppShell>

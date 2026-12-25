@@ -1,10 +1,13 @@
+import type { MouseEvent } from 'react';
 import { Loader2, Lock } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import type { LegalDoc } from './LegalPage';
 
 interface SignInPageProps {
   busy: boolean;
   error: string | null;
   onSignIn: () => void;
+  onOpenLegal: (doc: LegalDoc) => void;
 }
 
 function GoogleMark() {
@@ -185,7 +188,15 @@ function BreakdownIllustration() {
   );
 }
 
-export function SignInPage({ busy, error, onSignIn }: SignInPageProps) {
+export function SignInPage({ busy, error, onSignIn, onOpenLegal }: SignInPageProps) {
+  function handleLegalClick(doc: LegalDoc) {
+    return (e: MouseEvent<HTMLAnchorElement>) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      onOpenLegal(doc);
+    };
+  }
+
   return (
     <div
       data-testid="sign-in-page"
@@ -273,10 +284,29 @@ export function SignInPage({ busy, error, onSignIn }: SignInPageProps) {
             )}
           </button>
 
-          <p className="pt-4 border-t m3-divider text-xs text-[var(--md-on-surface-variant)] leading-relaxed text-center">
-            Your budget stays private to your Google account. Sign-in is required to view or save
-            financial records.
-          </p>
+          <div className="pt-4 border-t m3-divider space-y-2.5 text-center">
+            <p className="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
+              Your budget stays private to your Google account. Sign-in is required to view or save
+              financial records.
+            </p>
+            <p className="text-xs text-[var(--md-on-surface-variant)] flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+              <a
+                href="/privacy"
+                onClick={handleLegalClick('privacy')}
+                className="font-semibold text-[var(--md-primary)] hover:underline"
+              >
+                Privacy Policy
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="/terms"
+                onClick={handleLegalClick('terms')}
+                className="font-semibold text-[var(--md-primary)] hover:underline"
+              >
+                Terms of Service
+              </a>
+            </p>
+          </div>
         </section>
       </main>
     </div>
