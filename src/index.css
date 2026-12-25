@@ -677,10 +677,6 @@
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
 .font-num {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;

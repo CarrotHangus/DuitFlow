@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
-export type ThemeMode = 'light' | 'dark';
-export type PaletteId = 'blue' | 'green' | 'violet' | 'coral' | 'teal' | 'amber';
+type ThemeMode = 'light' | 'dark';
+type PaletteId = 'blue' | 'green' | 'violet' | 'coral' | 'teal' | 'amber';
 
 export interface PaletteMeta {
   id: PaletteId;
@@ -13,7 +13,7 @@ export interface PaletteMeta {
   };
 }
 
-export interface ChartColorTokens {
+interface ChartColorTokens {
   primary: string;
   secondary: string;
   tertiary: string;

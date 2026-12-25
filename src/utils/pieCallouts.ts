@@ -1,11 +1,11 @@
-export type CalloutSide = 'left' | 'right';
+type CalloutSide = 'left' | 'right';
 
-export interface PieDatum {
+interface PieDatum {
   key: string;
   value: number;
 }
 
-export interface ComputedSliceAngle {
+interface ComputedSliceAngle {
   key: string;
   value: number;
   startAngle: number;

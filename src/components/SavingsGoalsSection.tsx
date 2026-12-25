@@ -44,7 +44,7 @@ const QUICK_GOAL_TEMPLATES: {
   { name: 'New Gadget', category: 'tech', suggestedTargetMultiplier: 0.25 },
 ];
 
-export function GoalCategoryIcon({
+function GoalCategoryIcon({
   category,
   className = 'h-4 w-4',
 }: {

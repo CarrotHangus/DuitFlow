@@ -1001,7 +1001,6 @@ function DuitFlowApp() {
           {activeView === 'dashboard' && (
             <DashboardView
               profile={effectiveProfile}
-              defaultProfile={state.profile}
               isCustomMonthIncome={monthIncomeInfo.isCustom}
               currentMonthKey={currentMonthKey}
               summary={summary}

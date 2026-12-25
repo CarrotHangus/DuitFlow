@@ -8,8 +8,6 @@ interface EditMonthIncomeModalProps {
   currency: CurrencyCode;
   monthlyIncome: number;
   sideIncome: number;
-  defaultMonthlyIncome: number;
-  defaultSideIncome: number;
   isCustom: boolean;
   onSave: (monthKey: string, monthlyIncome: number, sideIncome: number) => void;
   onResetToDefault: (monthKey: string) => void;
@@ -21,8 +19,6 @@ export function EditMonthIncomeModal({
   currency,
   monthlyIncome,
   sideIncome,
-  defaultMonthlyIncome,
-  defaultSideIncome,
   isCustom,
   onSave,
   onResetToDefault,

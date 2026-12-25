@@ -43,7 +43,7 @@ import {
 import { migrateLegacyGoalIfNeeded, sanitizeString } from '../utils/budget';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -57,7 +57,7 @@ export enum OperationType {
   WRITE = 'write',
 }
 
-export interface FirestoreErrorInfo {
+interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
@@ -74,7 +74,7 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(
+function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null,

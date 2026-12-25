@@ -12,7 +12,7 @@ import type { User } from 'firebase/auth';
 import { PIXEL_PALETTES, useTheme } from '../lib/theme';
 import { SplitSwatch } from './ThemeToggle';
 
-export function getUserInitials(user: Pick<User, 'displayName' | 'email'>): string {
+function getUserInitials(user: Pick<User, 'displayName' | 'email'>): string {
   const source = (user.displayName || user.email || 'U').trim();
   const parts = source.split(/[\s.@_-]+/).filter(Boolean);
   if (parts.length >= 2) {

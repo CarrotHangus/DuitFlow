@@ -17,7 +17,7 @@ import {
   VALIDATION_LIMITS,
 } from '../types/finance';
 
-export interface StrategySuggestion {
+interface StrategySuggestion {
   id: Exclude<StrategyId, 'custom'>;
   name: string;
   tagline: string;
@@ -121,7 +121,7 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function getDaysInMonth(monthKey: string): number {
+function getDaysInMonth(monthKey: string): number {
   const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
   if (!match) return 30;
   const year = Number(match[1]);
@@ -211,7 +211,7 @@ export function formatCurrency(amount: number, currency: CurrencyCode, compact =
   return `${sign}${meta.symbol}${numStr}`;
 }
 
-export function getStrategySplit(strategyId: StrategyId, customSpendingPercent: number): {
+function getStrategySplit(strategyId: StrategyId, customSpendingPercent: number): {
   spendingRatio: number;
   savingsRatio: number;
 } {
@@ -250,7 +250,7 @@ export function buildStrategySuggestions(
   });
 }
 
-export function getCommitmentHealth(
+function getCommitmentHealth(
   commitmentRatio: number,
   leftAfterCommitments: number,
 ): BudgetSummary['commitmentHealth'] {
@@ -260,7 +260,7 @@ export function getCommitmentHealth(
   return 'high';
 }
 
-export function getMonthDiff(startMonthKey: string, targetMonthKey: string): number {
+function getMonthDiff(startMonthKey: string, targetMonthKey: string): number {
   const sMatch = /^(\d{4})-(\d{2})$/.exec(startMonthKey);
   const tMatch = /^(\d{4})-(\d{2})$/.exec(targetMonthKey);
   if (!sMatch || !tMatch) return 0;
@@ -394,7 +394,7 @@ export function resolveCommitmentsForMonth(
     }));
 }
 
-export interface InstallmentMonthStatus {
+interface InstallmentMonthStatus {
   plan: InstallmentPlan;
   endMonthKey: string;
   monthOffset: number;
@@ -467,7 +467,7 @@ export function toggleInstallmentPaidMonths(
   return Array.from(unique).sort().slice(-VALIDATION_LIMITS.maxPaidMonthsList);
 }
 
-export interface InstallmentsMonthSummary {
+interface InstallmentsMonthSummary {
   statuses: InstallmentMonthStatus[];
   activeStatuses: InstallmentMonthStatus[];
   activeMonthlyTotal: number;
@@ -798,7 +798,7 @@ export function getHealthGuidance(summary: BudgetSummary, currency: CurrencyCode
   };
 }
 
-export interface GoalProgress {
+interface GoalProgress {
   percent: number;
   remaining: number;
   isCompleted: boolean;
@@ -806,7 +806,7 @@ export interface GoalProgress {
   projectedMonthLabel: string | null;
 }
 
-export interface SavingsGoalsSummary {
+interface SavingsGoalsSummary {
   totalSaved: number;
   totalTarget: number;
   totalRemaining: number;
@@ -1003,7 +1003,7 @@ export function syncProfileFromGoals(
   };
 }
 
-export interface ExternalFundsSummary {
+interface ExternalFundsSummary {
   totalBalance: number;
   estimatedAnnualDividend: number;
   count: number;

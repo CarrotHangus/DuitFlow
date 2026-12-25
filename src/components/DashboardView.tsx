@@ -30,7 +30,6 @@ import { EditMonthIncomeModal } from './EditMonthIncomeModal';
 
 interface DashboardViewProps {
   profile: BudgetProfile;
-  defaultProfile: BudgetProfile;
   isCustomMonthIncome: boolean;
   currentMonthKey: string;
   summary: BudgetSummary;
@@ -49,7 +48,6 @@ interface DashboardViewProps {
 
 export function DashboardView({
   profile,
-  defaultProfile,
   isCustomMonthIncome,
   currentMonthKey,
   summary,
@@ -522,8 +520,6 @@ export function DashboardView({
           currency={currency}
           monthlyIncome={profile.monthlyIncome}
           sideIncome={profile.sideIncome}
-          defaultMonthlyIncome={defaultProfile.monthlyIncome}
-          defaultSideIncome={defaultProfile.sideIncome}
           isCustom={isCustomMonthIncome}
           onSave={onSaveMonthIncome}
           onResetToDefault={onResetMonthIncome}
