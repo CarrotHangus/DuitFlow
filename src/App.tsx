@@ -23,6 +23,7 @@ import {
   buildProfileForMonth,
   buildSavingsProjection,
   calculateBudgetSummary,
+  excludeCommitmentMonth,
   formatMonthLabel,
   getCurrentMonthKey,
   getEffectiveCurrentSavings,
@@ -51,6 +52,7 @@ import {
   deleteMonthlyIncomeFromCloud,
   deleteSavingsGoalFromCloud,
   eraseAllUserDataFromCloud,
+  excludeCommitmentMonthInCloud,
   fetchUserFinanceData,
   isAdminUser,
   saveProfileToCloud,
@@ -651,11 +653,51 @@ function DuitFlowApp() {
   }
 
   async function handleDeleteCommitment(id: string) {
+    const target = state.commitments.find((c) => c.id === id);
+    if (!target) return;
+
+    if (!target.monthKey) {
+      const {
+        isPaid: nextPaid,
+        paidMonths: nextPaidMonths,
+        excludedMonths: nextExcludedMonths,
+      } = excludeCommitmentMonth(target, currentMonthKey);
+      const nextCommitments = state.commitments.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              isPaid: nextPaid,
+              paidMonths: nextPaidMonths,
+              excludedMonths: nextExcludedMonths,
+            }
+          : c,
+      );
+      const nextState: FinanceState = { ...state, commitments: nextCommitments };
+      setState(nextState);
+      showToast(`Removed "${target.name}" for ${formatMonthLabel(currentMonthKey)}.`);
+      if (user && cloudProfileExistsRef.current) {
+        try {
+          await excludeCommitmentMonthInCloud(
+            user.uid,
+            id,
+            nextPaid,
+            nextPaidMonths,
+            nextExcludedMonths,
+          );
+          await syncSnapshotIfSignedIn(nextState, currentMonthKey);
+        } catch (err) {
+          console.error('Exclude commitment month failed:', err);
+        }
+      }
+      return;
+    }
+
     const nextState: FinanceState = {
       ...state,
       commitments: state.commitments.filter((c) => c.id !== id),
     };
     setState(nextState);
+    showToast(`Removed "${target.name}".`);
     if (user && cloudProfileExistsRef.current) {
       try {
         await deleteCommitmentFromCloud(user.uid, id);

@@ -9,6 +9,7 @@ import {
   buildStrategySuggestions,
   calculateBudgetSummary,
   calculateGoalProgress,
+  excludeCommitmentMonth,
   formatCurrency,
   getCurrentDateKey,
   getCurrentMonthKey,
@@ -352,6 +353,37 @@ test('per-month commitment paid status and filtering isolate months independentl
   assert.equal(decItems.length, 2);
   assert.equal(decItems[0].isPaid, false);
   assert.equal(decItems[1].id, 'c2');
+
+  // Recurring commitment added in 2026-12 only affects 2026-12 and onwards
+  const forwardRecurring: Commitment = {
+    id: 'c3',
+    name: 'Gym',
+    amount: 150,
+    category: 'subscriptions',
+    dueDay: 5,
+    isPaid: false,
+    monthKey: '',
+    startMonthKey: '2026-12',
+    paidMonths: [],
+    excludedMonths: [],
+  };
+  assert.equal(resolveCommitmentsForMonth([forwardRecurring], '2026-11').length, 0);
+  assert.equal(resolveCommitmentsForMonth([forwardRecurring], '2026-12').length, 1);
+  assert.equal(resolveCommitmentsForMonth([forwardRecurring], '2027-01').length, 1);
+
+  // Deleting a recurring commitment in 2026-12 only excludes 2026-12
+  const excludedDec = excludeCommitmentMonth(
+    { ...forwardRecurring, paidMonths: ['2026-12', '2027-01'] },
+    '2026-12',
+  );
+  assert.equal(excludedDec.isPaid, false);
+  assert.deepEqual(excludedDec.paidMonths, ['2027-01']);
+  assert.deepEqual(excludedDec.excludedMonths, ['2026-12']);
+
+  const updatedForward: Commitment = { ...forwardRecurring, ...excludedDec };
+  assert.equal(resolveCommitmentsForMonth([updatedForward], '2026-11').length, 0);
+  assert.equal(resolveCommitmentsForMonth([updatedForward], '2026-12').length, 0);
+  assert.equal(resolveCommitmentsForMonth([updatedForward], '2027-01').length, 1);
 });
 
 test('installment plan status, toggling, validation, and summary integration work accurately', () => {

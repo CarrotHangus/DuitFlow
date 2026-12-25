@@ -164,8 +164,12 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
         dueDay: Number(c.dueDay) || 1,
         isPaid: Boolean(c.isPaid),
         monthKey: typeof c.monthKey === 'string' ? c.monthKey : '',
+        startMonthKey: typeof c.startMonthKey === 'string' ? c.startMonthKey : '',
         paidMonths: Array.isArray(c.paidMonths)
           ? c.paidMonths.filter((mk): mk is string => typeof mk === 'string')
+          : [],
+        excludedMonths: Array.isArray(c.excludedMonths)
+          ? c.excludedMonths.filter((mk): mk is string => typeof mk === 'string')
           : [],
       };
     });
@@ -373,10 +377,20 @@ export async function upsertCommitmentToCloud(
         .sort()
         .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
     : [];
+  const safeExcludedMonths = Array.isArray(commitment.excludedMonths)
+    ? Array.from(new Set(commitment.excludedMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))))
+        .sort()
+        .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
+    : [];
   const safeMonthKey =
     typeof commitment.monthKey === 'string' &&
     (commitment.monthKey === '' || VALIDATION_LIMITS.monthKeyPattern.test(commitment.monthKey))
       ? commitment.monthKey
+      : '';
+  const safeStartMonthKey =
+    typeof commitment.startMonthKey === 'string' &&
+    (commitment.startMonthKey === '' || VALIDATION_LIMITS.monthKeyPattern.test(commitment.startMonthKey))
+      ? commitment.startMonthKey
       : '';
   const mutablePayload = {
     name: sanitizeString(commitment.name, VALIDATION_LIMITS.maxNameLength),
@@ -385,7 +399,9 @@ export async function upsertCommitmentToCloud(
     dueDay: clampNum(Math.round(commitment.dueDay), 1, 31),
     isPaid: Boolean(commitment.isPaid),
     monthKey: safeMonthKey,
+    startMonthKey: safeStartMonthKey,
     paidMonths: safePaidMonths,
+    excludedMonths: safeExcludedMonths,
     updatedAt: serverTimestamp(),
   };
   let op: OperationType = OperationType.GET;
@@ -426,6 +442,36 @@ export async function toggleCommitmentPaidInCloud(
       isPaid: Boolean(isPaid),
       paidMonths: safePaidMonths,
       monthKey: safeMonthKey,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function excludeCommitmentMonthInCloud(
+  uid: string,
+  commitmentId: string,
+  isPaid: boolean,
+  paidMonths: string[],
+  excludedMonths: string[],
+): Promise<void> {
+  const path = `users/${uid}/commitments/${commitmentId}`;
+  const safePaidMonths = Array.from(
+    new Set(paidMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))),
+  )
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+  const safeExcludedMonths = Array.from(
+    new Set(excludedMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))),
+  )
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+  try {
+    await updateDoc(doc(db, 'users', uid, 'commitments', commitmentId), {
+      isPaid: Boolean(isPaid),
+      paidMonths: safePaidMonths,
+      excludedMonths: safeExcludedMonths,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -674,9 +720,18 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
             .sort()
             .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
         : [];
+      const safeExcludedMonths = Array.isArray(c.excludedMonths)
+        ? Array.from(new Set(c.excludedMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))))
+            .sort()
+            .slice(-VALIDATION_LIMITS.maxPaidMonthsList)
+        : [];
       const safeMonthKey =
         typeof c.monthKey === 'string' && VALIDATION_LIMITS.monthKeyPattern.test(c.monthKey)
           ? c.monthKey
+          : '';
+      const safeStartMonthKey =
+        typeof c.startMonthKey === 'string' && VALIDATION_LIMITS.monthKeyPattern.test(c.startMonthKey)
+          ? c.startMonthKey
           : '';
       batch.set(doc(db, 'users', uid, 'commitments', c.id), {
         ownerId: uid,
@@ -686,7 +741,9 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
         dueDay: clampNum(Math.round(c.dueDay), 1, 31),
         isPaid: Boolean(c.isPaid),
         monthKey: safeMonthKey,
+        startMonthKey: safeStartMonthKey,
         paidMonths: safePaidMonths,
+        excludedMonths: safeExcludedMonths,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

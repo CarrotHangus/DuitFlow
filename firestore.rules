@@ -157,7 +157,7 @@ service cloud.firestore {
           'ownerId', 'name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'paidMonths', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'paidMonths', 'createdAt', 'updatedAt'
+          'ownerId', 'name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'startMonthKey', 'paidMonths', 'excludedMonths', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
@@ -168,7 +168,9 @@ service cloud.firestore {
         && isFiniteRange(data.dueDay, 1, 31)
         && data.isPaid is bool
         && isValidOptionalMonthKey(data.monthKey)
+        && (!('startMonthKey' in data) || isValidOptionalMonthKey(data.startMonthKey))
         && isValidMonthKeyList(data.paidMonths)
+        && (!('excludedMonths' in data) || isValidMonthKeyList(data.excludedMonths))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -382,7 +384,8 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && (
             incoming().diff(existing()).affectedKeys().hasOnly(['isPaid', 'paidMonths', 'monthKey', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'paidMonths', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['isPaid', 'paidMonths', 'excludedMonths', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'amount', 'category', 'dueDay', 'isPaid', 'monthKey', 'startMonthKey', 'paidMonths', 'excludedMonths', 'updatedAt'])
           );
 
         allow delete: if isVerified() && isValidId(userId) && isValidId(commitmentId) && isOwner(userId) && existing().ownerId == request.auth.uid;

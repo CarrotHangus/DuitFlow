@@ -103,8 +103,10 @@ export interface Commitment {
   category: CommitmentCategory;
   dueDay: number;
   isPaid: boolean;
-  monthKey?: string; // '' = recurring every month, 'YYYY-MM' = only that specific month
+  monthKey?: string; // '' = recurring, 'YYYY-MM' = only that specific month
+  startMonthKey?: string; // '' = legacy all months, 'YYYY-MM' = recurring from this month onwards
   paidMonths?: string[]; // list of 'YYYY-MM' month keys marked paid
+  excludedMonths?: string[]; // list of 'YYYY-MM' month keys removed for only that month
 }
 
 export interface InstallmentPlan {

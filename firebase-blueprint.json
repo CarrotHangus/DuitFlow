@@ -133,6 +133,14 @@
           "type": "array",
           "description": "Bounded list of YYYY-MM month keys where this commitment is marked paid."
         },
+        "startMonthKey": {
+          "type": "string",
+          "description": "Empty string for legacy all-months recurring bills, or YYYY-MM for recurring bills active from that month onwards."
+        },
+        "excludedMonths": {
+          "type": "array",
+          "description": "Bounded list of YYYY-MM month keys where a recurring commitment was removed for only that month."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

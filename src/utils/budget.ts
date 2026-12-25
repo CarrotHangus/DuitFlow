@@ -293,16 +293,55 @@ export function toggleCommitmentPaidMonths(
   return { isPaid: nextPaid, paidMonths: capped };
 }
 
+export function excludeCommitmentMonth(
+  commitment: Commitment,
+  monthKey: string,
+): { isPaid: boolean; paidMonths: string[]; excludedMonths: string[] } {
+  const existingExcluded = Array.isArray(commitment.excludedMonths)
+    ? commitment.excludedMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))
+    : [];
+  const nextExcludedSet = new Set(existingExcluded);
+  if (VALIDATION_LIMITS.monthKeyPattern.test(monthKey)) {
+    nextExcludedSet.add(monthKey);
+  }
+  const excludedMonths = Array.from(nextExcludedSet)
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+
+  const existingPaid = Array.isArray(commitment.paidMonths)
+    ? commitment.paidMonths.filter((mk) => VALIDATION_LIMITS.monthKeyPattern.test(mk))
+    : [];
+  const paidMonths = existingPaid
+    .filter((mk) => mk !== monthKey)
+    .sort()
+    .slice(-VALIDATION_LIMITS.maxPaidMonthsList);
+
+  return { isPaid: false, paidMonths, excludedMonths };
+}
+
 export function resolveCommitmentsForMonth(
   commitments: Commitment[],
   monthKey: string,
 ): Commitment[] {
   return commitments
-    .filter((item) => !item.monthKey || item.monthKey === monthKey)
+    .filter((item) => {
+      if (item.monthKey) {
+        return item.monthKey === monthKey;
+      }
+      if (item.startMonthKey && monthKey < item.startMonthKey) {
+        return false;
+      }
+      if (Array.isArray(item.excludedMonths) && item.excludedMonths.includes(monthKey)) {
+        return false;
+      }
+      return true;
+    })
     .map((item) => ({
       ...item,
       monthKey: item.monthKey ?? '',
+      startMonthKey: item.startMonthKey ?? '',
       paidMonths: Array.isArray(item.paidMonths) ? item.paidMonths : [],
+      excludedMonths: Array.isArray(item.excludedMonths) ? item.excludedMonths : [],
       isPaid: isCommitmentPaidForMonth(item, monthKey),
     }));
 }

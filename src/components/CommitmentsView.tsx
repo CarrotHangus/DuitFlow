@@ -88,6 +88,12 @@ export function CommitmentsView({
       return;
     }
     const existing = editingId ? commitments.find((c) => c.id === editingId) : undefined;
+    const isRecurring = scope === 'recurring';
+    const nextStartMonthKey = isRecurring
+      ? existing && !existing.monthKey
+        ? existing.startMonthKey ?? ''
+        : currentMonthKey
+      : '';
     const item: Commitment = {
       id: existing ? existing.id : generateId('c'),
       name: name.trim(),
@@ -95,8 +101,10 @@ export function CommitmentsView({
       category,
       dueDay: dueVal,
       isPaid: existing ? existing.isPaid : false,
-      monthKey: scope === 'month' ? currentMonthKey : '',
+      monthKey: isRecurring ? '' : currentMonthKey,
+      startMonthKey: nextStartMonthKey,
       paidMonths: existing?.paidMonths ?? [],
+      excludedMonths: existing?.excludedMonths ?? [],
     };
     onSaveCommitment(item, !existing);
     resetForm();
@@ -127,7 +135,9 @@ export function CommitmentsView({
         dueDay: preset.dueDay,
         isPaid: false,
         monthKey: '',
+        startMonthKey: currentMonthKey,
         paidMonths: [],
+        excludedMonths: [],
       },
       true,
     );
@@ -332,7 +342,7 @@ export function CommitmentsView({
                     : 'rounded-[12px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)]'
                 }`}
               >
-                Every month
+                From {formatMonthLabel(currentMonthKey)} onwards
               </button>
               <button
                 type="button"
@@ -457,8 +467,12 @@ export function CommitmentsView({
                         </p>
                         <p className="text-xs text-[var(--md-on-surface-variant)]">
                           {catLabel} · Due day {item.dueDay}
-                          {item.monthKey ? ` · Only ${formatMonthLabel(item.monthKey)}` : ''} ·{' '}
-                          {item.isPaid ? 'Paid' : 'Unpaid'}
+                          {item.monthKey
+                            ? ` · Only ${formatMonthLabel(item.monthKey)}`
+                            : item.startMonthKey
+                            ? ` · From ${formatMonthLabel(item.startMonthKey)}`
+                            : ''}{' '}
+                          · {item.isPaid ? 'Paid' : 'Unpaid'}
                         </p>
                       </div>
                     </button>
@@ -476,7 +490,16 @@ export function CommitmentsView({
                       </button>
                       <button
                         type="button"
-                        aria-label={`Delete ${item.name}`}
+                        aria-label={
+                          item.monthKey
+                            ? `Delete ${item.name}`
+                            : `Remove ${item.name} from ${formatMonthLabel(currentMonthKey)}`
+                        }
+                        title={
+                          item.monthKey
+                            ? `Delete ${item.name}`
+                            : `Remove only for ${formatMonthLabel(currentMonthKey)}`
+                        }
                         onClick={() => onDeleteCommitment(item.id)}
                         className="m3-icon-btn h-[36px] w-[36px] inline-flex items-center justify-center hover:!bg-[var(--md-error-container)] hover:!text-[var(--md-on-error-container)] cursor-pointer"
                       >
