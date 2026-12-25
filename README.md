@@ -99,45 +99,6 @@ npx tsx --test src/utils/budget.test.ts src/utils/pieCallouts.test.ts
 
 ---
 
-## Project Structure
-
-```text
-├── public/                     # Static public assets
-├── src/
-│   ├── components/             # Views, charts, modals, and layout components
-│   │   ├── AccountSettingsView.tsx
-│   │   ├── AppShell.tsx
-│   │   ├── BrandMark.tsx
-│   │   ├── ChartsPanel.tsx
-│   │   ├── CommitmentsView.tsx
-│   │   ├── DashboardView.tsx
-│   │   ├── EditMonthIncomeModal.tsx
-│   │   ├── ErrorBoundary.tsx
-│   │   ├── ExternalFundsSection.tsx
-│   │   ├── IncomeBreakdownRadial.tsx
-│   │   ├── InstallmentsSection.tsx
-│   │   ├── PlanView.tsx
-│   │   ├── SavingsGoalsSection.tsx
-│   │   ├── SignInPage.tsx
-│   │   ├── SpendingView.tsx
-│   │   ├── ThemeToggle.tsx
-│   │   └── UserMenu.tsx
-│   ├── data/                   # Empty and sample state builders
-│   ├── lib/                    # Firebase client, localStorage helper, theme provider
-│   ├── types/                  # Shared TypeScript interfaces and category metadata
-│   ├── utils/                  # Budget calculations, pie callout geometry, unit tests
-│   ├── App.tsx                 # Auth gate, state orchestration, and cloud sync handlers
-│   ├── index.css               # Global styles and theme CSS tokens
-│   └── main.tsx                # Application entry point
-├── firestore.rules             # Owner-scoped Firestore security rules
-├── firebase-blueprint.json     # Firestore data schema blueprint
-├── security_spec.md            # Security design notes
-├── .env.example                # Environment variable template
-└── package.json
-```
-
----
-
 ## Security & Privacy
 
 - All financial records are stored under `users/{uid}` in Cloud Firestore and protected by owner-only rules in `firestore.rules`.
@@ -146,6 +107,6 @@ npx tsx --test src/utils/budget.test.ts src/utils/pieCallouts.test.ts
 
 ---
 
-##License
+## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
