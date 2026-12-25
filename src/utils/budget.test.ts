@@ -307,7 +307,7 @@ test('resolveMonthIncome and buildProfileForMonth isolate income edits per month
   assert.deepEqual(dec, { monthlyIncome: 8200, sideIncome: 1000, isCustom: true });
 
   const jan = resolveMonthIncome(baseProfile, overrides, '2027-01');
-  assert.deepEqual(jan, { monthlyIncome: 6500, sideIncome: 500, isCustom: false });
+  assert.deepEqual(jan, { monthlyIncome: 0, sideIncome: 0, isCustom: false });
 
   const novSummary = calculateBudgetSummary(
     buildProfileForMonth(baseProfile, overrides, '2026-11'),

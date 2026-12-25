@@ -162,7 +162,7 @@ export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
 }
 
 export function resolveMonthIncome(
-  profile: BudgetProfile,
+  _profile: BudgetProfile,
   monthlyIncomes: MonthlyIncome[],
   monthKey: string,
 ): { monthlyIncome: number; sideIncome: number; isCustom: boolean } {
@@ -175,8 +175,8 @@ export function resolveMonthIncome(
     };
   }
   return {
-    monthlyIncome: Math.max(0, Number.isFinite(profile.monthlyIncome) ? profile.monthlyIncome : 0),
-    sideIncome: Math.max(0, Number.isFinite(profile.sideIncome) ? profile.sideIncome : 0),
+    monthlyIncome: 0,
+    sideIncome: 0,
     isCustom: false,
   };
 }

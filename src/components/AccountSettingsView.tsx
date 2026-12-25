@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -12,17 +12,14 @@ import {
   Moon,
   RefreshCw,
   RotateCcw,
-  SlidersHorizontal,
   Sun,
   User as UserIcon,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
-  CURRENCY_META,
   type BudgetProfile,
   type CurrencyCode,
 } from '../types/finance';
-import { validateIncomeStep } from '../utils/budget';
 import { PIXEL_PALETTES, useTheme } from '../lib/theme';
 import { UserAvatar } from './UserMenu';
 
@@ -41,10 +38,7 @@ interface AccountSettingsViewProps {
   onSyncNow: () => void;
   onUpdatePreferences: (patch: {
     currency?: CurrencyCode;
-    monthlyIncome?: number;
-    sideIncome?: number;
   }) => void;
-  onEditSetup: () => void;
   onExportData: () => void;
   onLoadDemo: () => void;
   onResetAll: () => void;
@@ -62,42 +56,12 @@ export function AccountSettingsView({
   onSignOut,
   onSyncNow,
   onUpdatePreferences,
-  onEditSetup,
   onExportData,
   onLoadDemo,
   onResetAll,
 }: AccountSettingsViewProps) {
   const { theme, palette, setTheme, setPalette } = useTheme();
-  const currencySymbol = CURRENCY_META[profile.currency].symbol;
-
-  const [incomeText, setIncomeText] = useState(String(profile.monthlyIncome));
-  const [sideText, setSideText] = useState(String(profile.sideIncome));
-  const [incomeError, setIncomeError] = useState<string | null>(null);
-  const [incomeSaved, setIncomeSaved] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-
-  useEffect(() => {
-    setIncomeText(String(profile.monthlyIncome));
-    setSideText(String(profile.sideIncome));
-  }, [profile.monthlyIncome, profile.sideIncome]);
-
-  function handleSaveIncome(e: React.FormEvent) {
-    e.preventDefault();
-    const primary = Number(incomeText);
-    const side = sideText.trim() === '' ? 0 : Number(sideText);
-    const err = validateIncomeStep(primary, side);
-    if (err) {
-      setIncomeError(err);
-      return;
-    }
-    setIncomeError(null);
-    onUpdatePreferences({
-      monthlyIncome: Math.round(primary * 100) / 100,
-      sideIncome: Math.round(side * 100) / 100,
-    });
-    setIncomeSaved(true);
-    window.setTimeout(() => setIncomeSaved(false), 2000);
-  }
 
   return (
     <div data-testid="account-settings-view" className="space-y-5 max-w-4xl mx-auto w-full">
@@ -206,24 +170,14 @@ export function AccountSettingsView({
       </section>
 
       {/* Financial Preferences Card */}
-      <section className="m3-card p-6 sm:p-7 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
-              Budget Preferences
-            </h2>
-            <p className="text-xs text-[var(--md-on-surface-variant)] mt-0.5">
-              Adjust your display currency or default monthly income for months without a custom amount.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onEditSetup}
-            className="m3-btn-tonal min-h-[38px] inline-flex items-center gap-1.5 px-4 text-xs font-semibold self-start sm:self-auto whitespace-nowrap cursor-pointer"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Re-run Setup Wizard
-          </button>
+      <section className="m3-card p-6 sm:p-7 space-y-5">
+        <div>
+          <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
+            Budget Preferences
+          </h2>
+          <p className="text-xs text-[var(--md-on-surface-variant)] mt-0.5">
+            Choose your display currency. Each month starts from zero income—set it per month from the Dashboard.
+          </p>
         </div>
 
         {/* Currency Selector */}
@@ -249,83 +203,6 @@ export function AccountSettingsView({
             })}
           </div>
         </div>
-
-        {/* Income Quick Edit */}
-        <form
-          onSubmit={handleSaveIncome}
-          noValidate
-          className="pt-5 border-t m3-divider space-y-4"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label
-                htmlFor="settings-monthly-income"
-                className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5"
-              >
-                Default take-home salary ({currencySymbol})
-              </label>
-              <input
-                id="settings-monthly-income"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={incomeText}
-                onChange={(e) => {
-                  setIncomeText(e.target.value);
-                  if (incomeError) setIncomeError(null);
-                }}
-                className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm font-semibold"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="settings-side-income"
-                className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5"
-              >
-                Default extra / side income ({currencySymbol})
-              </label>
-              <input
-                id="settings-side-income"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={sideText}
-                onChange={(e) => {
-                  setSideText(e.target.value);
-                  if (incomeError) setIncomeError(null);
-                }}
-                className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm font-semibold"
-              />
-            </div>
-          </div>
-
-          {incomeError && (
-            <p
-              role="alert"
-              className="rounded-2xl bg-[var(--md-error-container)] px-4 py-2.5 text-xs font-semibold text-[var(--md-on-error-container)]"
-            >
-              {incomeError}
-            </p>
-          )}
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="m3-btn-filled min-h-[42px] inline-flex items-center gap-1.5 px-6 text-xs font-semibold cursor-pointer"
-            >
-              {incomeSaved ? (
-                <>
-                  <Check className="h-3.5 w-3.5" strokeWidth={2.8} />
-                  Income Saved
-                </>
-              ) : (
-                'Save Income'
-              )}
-            </button>
-          </div>
-        </form>
       </section>
 
       {/* Appearance Card */}
@@ -446,7 +323,7 @@ export function AccountSettingsView({
           <div>
             <p className="text-sm font-bold text-[var(--md-on-surface)]">Reset all data</p>
             <p className="text-xs text-[var(--md-on-surface-variant)]">
-              Permanently erases all data stored locally and in the cloud, then reopens the setup wizard.
+              Permanently erases all data stored locally and in the cloud. Each month starts from zero income.
             </p>
           </div>
 

@@ -6,7 +6,6 @@ import {
   LogOut,
   Moon,
   Settings,
-  SlidersHorizontal,
   Sun,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
@@ -63,7 +62,6 @@ interface UserMenuProps {
   user: User;
   syncBusy: boolean;
   onOpenSettings: () => void;
-  onOpenSetup: () => void;
   onSignOut: () => void;
 }
 
@@ -71,7 +69,6 @@ export function UserMenu({
   user,
   syncBusy,
   onOpenSettings,
-  onOpenSetup,
   onSignOut,
 }: UserMenuProps) {
   const { theme, palette, setTheme, setPalette } = useTheme();
@@ -183,19 +180,6 @@ export function UserMenu({
             >
               <Settings className="h-4 w-4 text-[var(--md-on-surface-variant)]" />
               Account Settings
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onOpenSetup();
-              }}
-              className="w-full min-h-[42px] px-3.5 rounded-[14px] flex items-center gap-3 text-left text-[13px] font-semibold text-[var(--md-on-surface)] hover:bg-[var(--md-surface-high)] transition-colors cursor-pointer"
-            >
-              <SlidersHorizontal className="h-4 w-4 text-[var(--md-on-surface-variant)]" />
-              Edit Income &amp; Setup
             </button>
           </div>
 

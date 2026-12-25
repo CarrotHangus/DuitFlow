@@ -25,7 +25,6 @@ import {
   formatMonthLabel,
   getCurrentMonthKey,
   getEffectiveCurrentSavings,
-  migrateLegacyGoalIfNeeded,
   resolveCommitmentsForMonth,
   resolveMonthIncome,
   roundMoney,
@@ -67,7 +66,6 @@ import {
   upsertSavingsGoalToCloud,
 } from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { SetupWizard } from './components/SetupWizard';
 import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
 import { CommitmentsView } from './components/CommitmentsView';
@@ -82,7 +80,6 @@ function DuitFlowApp() {
   const [state, setState] = useState<FinanceState>(() => createEmptyState());
   const [activeView, setActiveView] = useState<AppView>('dashboard');
   const [currentMonthKey, setCurrentMonthKey] = useState<string>(() => getCurrentMonthKey());
-  const [showWizard, setShowWizard] = useState<boolean>(true);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -109,7 +106,7 @@ function DuitFlowApp() {
   // Reset scroll to top on screen or tab transitions
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [showWizard, activeView, user]);
+  }, [activeView, user]);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -121,7 +118,6 @@ function DuitFlowApp() {
         cloudProfileExistsRef.current = false;
         clearLocalState();
         setState(createEmptyState());
-        setShowWizard(true);
         setActiveView('dashboard');
         setCurrentMonthKey(getCurrentMonthKey());
         setSyncBusy(false);
@@ -138,16 +134,13 @@ function DuitFlowApp() {
         if (cloudData) {
           cloudProfileExistsRef.current = true;
           setState(cloudData);
-          setShowWizard(!cloudData.profile.onboardingCompleted);
           showToast('Synced your saved budget from the cloud.');
         } else {
           cloudProfileExistsRef.current = false;
           setState(createEmptyState());
-          setShowWizard(true);
         }
       } catch (err) {
         console.error('Cloud load error:', err);
-        setShowWizard(!stateRef.current.profile.onboardingCompleted);
         showToast('Could not sync right now. Working locally.');
       } finally {
         setSyncBusy(false);
@@ -259,6 +252,18 @@ function DuitFlowApp() {
     };
   }
 
+  async function ensureCloudProfile(profileOverride?: BudgetProfile): Promise<boolean> {
+    if (!user) return false;
+    if (cloudProfileExistsRef.current) return true;
+    const profileToSave: BudgetProfile = {
+      ...(profileOverride ?? stateRef.current.profile),
+      onboardingCompleted: true,
+    };
+    await saveProfileToCloud(user.uid, profileToSave);
+    cloudProfileExistsRef.current = true;
+    return true;
+  }
+
   async function syncSnapshotIfSignedIn(nextState: FinanceState, monthKey: string) {
     if (!user || !cloudProfileExistsRef.current) return;
     const snapshot = buildSnapshotForMonth(nextState, monthKey);
@@ -289,8 +294,9 @@ function DuitFlowApp() {
     };
     setState(nextState);
     showToast(`Saved income for ${formatMonthLabel(monthKey, true)}.`);
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
+        await ensureCloudProfile();
         await upsertMonthlyIncomeToCloud(user.uid, entry, isNew);
         await syncSnapshotIfSignedIn(nextState, monthKey);
       } catch (err) {
@@ -310,7 +316,7 @@ function DuitFlowApp() {
       monthlySnapshots: upsertSnapshotLocally(state.monthlySnapshots, nextSnapshot),
     };
     setState(nextState);
-    showToast(`Reset ${formatMonthLabel(monthKey, true)} to default income.`);
+    showToast(`Cleared income for ${formatMonthLabel(monthKey, true)} to 0.`);
     if (user && cloudProfileExistsRef.current) {
       try {
         await deleteMonthlyIncomeFromCloud(user.uid, monthKey);
@@ -321,75 +327,9 @@ function DuitFlowApp() {
     }
   }
 
-  async function handleCompleteWizard(profile: BudgetProfile, commitments: Commitment[]) {
-    const prevCommitments = state.commitments;
-    const nextGoals = migrateLegacyGoalIfNeeded(profile, state.savingsGoals);
-    const existingIncomes = state.monthlyIncomes ?? [];
-    const monthEntry: MonthlyIncome = {
-      monthKey: currentMonthKey,
-      monthlyIncome: profile.monthlyIncome,
-      sideIncome: profile.sideIncome,
-    };
-    const isMonthNew = !existingIncomes.some((m) => m.monthKey === currentMonthKey);
-    const nextMonthlyIncomes = isMonthNew
-      ? [...existingIncomes, monthEntry]
-      : existingIncomes.map((m) => (m.monthKey === currentMonthKey ? monthEntry : m));
-    // Preserve previous global default if this is a re-run so untouched historical months keep their previous fallback
-    const profileToSave: BudgetProfile = state.profile.onboardingCompleted
-      ? {
-          ...profile,
-          monthlyIncome: state.profile.monthlyIncome,
-          sideIncome: state.profile.sideIncome,
-        }
-      : profile;
-    const draftState: FinanceState = {
-      ...state,
-      profile: profileToSave,
-      commitments,
-      monthlyIncomes: nextMonthlyIncomes,
-      savingsGoals: nextGoals,
-    };
-    const nextSnapshot = buildSnapshotForMonth(draftState, currentMonthKey);
-    const nextState: FinanceState = {
-      ...draftState,
-      monthlySnapshots: upsertSnapshotLocally(state.monthlySnapshots, nextSnapshot),
-    };
-    setState(nextState);
-    setShowWizard(false);
-    setActiveView('dashboard');
-
-    if (user) {
-      setSyncBusy(true);
-      try {
-        await saveProfileToCloud(user.uid, profileToSave, cloudProfileExistsRef.current);
-        cloudProfileExistsRef.current = true;
-        await upsertMonthlyIncomeToCloud(user.uid, monthEntry, isMonthNew);
-
-        const prevIds = new Set(prevCommitments.map((c) => c.id));
-        const nextIds = new Set(commitments.map((c) => c.id));
-
-        for (const old of prevCommitments) {
-          if (!nextIds.has(old.id)) {
-            await deleteCommitmentFromCloud(user.uid, old.id);
-          }
-        }
-        for (const c of commitments) {
-          await upsertCommitmentToCloud(user.uid, c, !prevIds.has(c.id));
-        }
-        await syncSnapshotIfSignedIn(nextState, currentMonthKey);
-      } catch (err) {
-        console.error('Wizard cloud save failed:', err);
-        showToast('Saved locally. Cloud sync encountered an error.');
-      } finally {
-        setSyncBusy(false);
-      }
-    }
-  }
-
   function handleLoadDemo() {
     const demo = createDemoState(currentMonthKey);
     setState(demo);
-    setShowWizard(false);
     setActiveView('dashboard');
     showToast('Loaded sample financial data.');
     if (user && !cloudProfileExistsRef.current) {
@@ -405,11 +345,13 @@ function DuitFlowApp() {
       ...state.profile,
       strategyId,
       customSpendingPercent: nextCustom,
+      onboardingCompleted: true,
     };
     setState((prev) => ({ ...prev, profile: nextProfile }));
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
-        await saveProfileToCloud(user.uid, nextProfile, true);
+        await saveProfileToCloud(user.uid, nextProfile);
+        cloudProfileExistsRef.current = true;
       } catch (err) {
         console.error('Strategy sync failed:', err);
       }
@@ -420,13 +362,18 @@ function DuitFlowApp() {
     const nextGoals = isNew
       ? [...state.savingsGoals, goal]
       : state.savingsGoals.map((g) => (g.id === goal.id ? goal : g));
-    const nextProfile = syncProfileFromGoals(state.profile, nextGoals);
+    const nextProfile: BudgetProfile = {
+      ...syncProfileFromGoals(state.profile, nextGoals),
+      onboardingCompleted: true,
+    };
     setState((prev) => ({ ...prev, profile: nextProfile, savingsGoals: nextGoals }));
     showToast(isNew ? `Added "${goal.name}".` : `Updated "${goal.name}".`);
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
+        await ensureCloudProfile(nextProfile);
         await upsertSavingsGoalToCloud(user.uid, goal, isNew);
-        await saveProfileToCloud(user.uid, nextProfile, true);
+        await saveProfileToCloud(user.uid, nextProfile);
+        cloudProfileExistsRef.current = true;
       } catch (err) {
         console.error('Goal sync failed:', err);
       }
@@ -497,8 +444,9 @@ function DuitFlowApp() {
       : currentFunds.map((f) => (f.id === fund.id ? fund : f));
     setState((prev) => ({ ...prev, externalFunds: nextFunds }));
     showToast(isNew ? `Added "${fund.name}".` : `Updated "${fund.name}".`);
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
+        await ensureCloudProfile();
         await upsertExternalFundToCloud(user.uid, fund, isNew);
       } catch (err) {
         console.error('External fund sync failed:', err);
@@ -550,8 +498,9 @@ function DuitFlowApp() {
     const nextState: FinanceState = { ...state, commitments: nextCommitments };
     setState(nextState);
 
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
+        await ensureCloudProfile();
         await upsertCommitmentToCloud(user.uid, commitment, isNew);
         await syncSnapshotIfSignedIn(nextState, currentMonthKey);
       } catch (err) {
@@ -603,8 +552,9 @@ function DuitFlowApp() {
     const nextState: FinanceState = { ...state, installments: nextInstallments };
     setState(nextState);
     showToast(isNew ? `Added "${plan.name}".` : `Updated "${plan.name}".`);
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
+        await ensureCloudProfile();
         await upsertInstallmentToCloud(user.uid, plan);
         await syncSnapshotIfSignedIn(nextState, currentMonthKey);
       } catch (err) {
@@ -673,8 +623,9 @@ function DuitFlowApp() {
     const nextState: FinanceState = { ...state, expenses: nextExpenses };
     setState(nextState);
 
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
+        await ensureCloudProfile();
         await upsertExpenseToCloud(user.uid, expense, isNew);
         await syncSnapshotIfSignedIn(nextState, expense.monthKey);
       } catch (err) {
@@ -709,7 +660,6 @@ function DuitFlowApp() {
       }
       clearLocalState();
       setState(createEmptyState());
-      setShowWizard(true);
       setActiveView('dashboard');
       setCurrentMonthKey(getCurrentMonthKey());
       showToast(user ? 'Erased all local and cloud data.' : 'Cleared local financial figures.');
@@ -746,7 +696,6 @@ function DuitFlowApp() {
       await signOutUser();
       clearLocalState();
       setState(createEmptyState());
-      setShowWizard(true);
       setActiveView('dashboard');
       setCurrentMonthKey(getCurrentMonthKey());
       showToast('Signed out.');
@@ -765,10 +714,22 @@ function DuitFlowApp() {
         cloudProfileExistsRef.current = true;
         setState(cloudData);
         showToast('Synced latest data from the cloud.');
-      } else if (stateRef.current.profile.onboardingCompleted) {
-        await seedFullStateToCloud(user.uid, stateRef.current);
-        cloudProfileExistsRef.current = true;
-        showToast('Backed up your budget to the cloud.');
+      } else {
+        const cur = stateRef.current;
+        const hasLocalData =
+          cur.commitments.length > 0 ||
+          cur.expenses.length > 0 ||
+          cur.savingsGoals.length > 0 ||
+          (cur.externalFunds?.length ?? 0) > 0 ||
+          (cur.installments?.length ?? 0) > 0 ||
+          (cur.monthlyIncomes?.length ?? 0) > 0;
+        if (hasLocalData) {
+          await seedFullStateToCloud(user.uid, cur);
+          cloudProfileExistsRef.current = true;
+          showToast('Backed up your budget to the cloud.');
+        } else {
+          showToast('Already up to date.');
+        }
       }
     } catch (err) {
       console.error('Manual sync failed:', err);
@@ -780,23 +741,21 @@ function DuitFlowApp() {
 
   async function handleUpdatePreferences(patch: {
     currency?: CurrencyCode;
-    monthlyIncome?: number;
-    sideIncome?: number;
   }) {
-    const nextProfile: BudgetProfile = { ...state.profile, ...patch };
+    const nextProfile: BudgetProfile = {
+      ...state.profile,
+      ...patch,
+      onboardingCompleted: true,
+    };
     const nextState: FinanceState = { ...state, profile: nextProfile };
     setState(nextState);
     if (patch.currency) {
       showToast(`Display currency updated to ${patch.currency}.`);
-    } else {
-      showToast('Default monthly income updated.');
     }
-    if (user && cloudProfileExistsRef.current) {
+    if (user) {
       try {
-        await saveProfileToCloud(user.uid, nextProfile, true);
-        if (patch.monthlyIncome !== undefined || patch.sideIncome !== undefined) {
-          await syncSnapshotIfSignedIn(nextState, currentMonthKey);
-        }
+        await saveProfileToCloud(user.uid, nextProfile);
+        cloudProfileExistsRef.current = true;
       } catch (err) {
         console.error('Preference sync failed:', err);
       }
@@ -866,27 +825,15 @@ function DuitFlowApp() {
 
   return (
     <>
-      {showWizard ? (
-        <SetupWizard
-          initialProfile={effectiveProfile}
-          initialCommitments={state.commitments}
-          currentMonthKey={currentMonthKey}
-          canCancel={state.profile.onboardingCompleted}
-          onCancel={() => setShowWizard(false)}
-          onLoadDemo={handleLoadDemo}
-          onComplete={handleCompleteWizard}
-        />
-      ) : (
-        <AppShell
-          activeView={activeView}
-          currentMonthKey={currentMonthKey}
-          user={user}
-          syncBusy={syncBusy}
-          onNavigate={setActiveView}
-          onShiftMonth={(delta) => setCurrentMonthKey((m) => shiftMonthKey(m, delta))}
-          onOpenSetup={() => setShowWizard(true)}
-          onSignOut={handleSignOut}
-        >
+      <AppShell
+        activeView={activeView}
+        currentMonthKey={currentMonthKey}
+        user={user}
+        syncBusy={syncBusy}
+        onNavigate={setActiveView}
+        onShiftMonth={(delta) => setCurrentMonthKey((m) => shiftMonthKey(m, delta))}
+        onSignOut={handleSignOut}
+      >
           {activeView === 'dashboard' && (
             <DashboardView
               profile={effectiveProfile}
@@ -951,7 +898,6 @@ function DuitFlowApp() {
               onSaveFund={(f, isNew) => void handleSaveExternalFund(f, isNew)}
               onDeleteFund={(id) => void handleDeleteExternalFund(id)}
               onAdjustFundBalance={(id, delta) => void handleAdjustExternalFundBalance(id, delta)}
-              onEditSetup={() => setShowWizard(true)}
               onResetAll={() => void handleResetAll()}
             />
           )}
@@ -969,14 +915,12 @@ function DuitFlowApp() {
               onSignOut={() => void handleSignOut()}
               onSyncNow={() => void handleSyncNow()}
               onUpdatePreferences={(patch) => void handleUpdatePreferences(patch)}
-              onEditSetup={() => setShowWizard(true)}
               onExportData={handleExportData}
               onLoadDemo={handleLoadDemo}
               onResetAll={() => void handleResetAll()}
             />
           )}
-        </AppShell>
-      )}
+      </AppShell>
 
       {toast && (
         <div

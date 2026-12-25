@@ -20,7 +20,6 @@ interface AppShellProps {
   syncBusy: boolean;
   onNavigate: (view: AppView) => void;
   onShiftMonth: (delta: number) => void;
-  onOpenSetup: () => void;
   onSignOut: () => void;
   children: React.ReactNode;
 }
@@ -39,7 +38,6 @@ export function AppShell({
   syncBusy,
   onNavigate,
   onShiftMonth,
-  onOpenSetup,
   onSignOut,
   children,
 }: AppShellProps) {
@@ -112,7 +110,6 @@ export function AppShell({
             user={user}
             syncBusy={syncBusy}
             onOpenSettings={() => onNavigate('settings')}
-            onOpenSetup={onOpenSetup}
             onSignOut={onSignOut}
           />
         </div>

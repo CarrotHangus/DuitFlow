@@ -168,10 +168,10 @@ export function EditMonthIncomeModal({
                   onClose();
                 }}
                 className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer"
-                title={`Reset to default (${formatCurrency(defaultMonthlyIncome + defaultSideIncome, currency)})`}
+                title={`Reset to ${formatCurrency(0, currency)}`}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Use default
+                Clear to 0
               </button>
             ) : (
               <span />

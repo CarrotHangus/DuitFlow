@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RotateCcw, SlidersHorizontal, Check } from 'lucide-react';
+import { RotateCcw, Check } from 'lucide-react';
 import {
   type BudgetProfile,
   type ExternalFund,
@@ -29,7 +29,6 @@ interface PlanViewProps {
   onSaveFund: (fund: ExternalFund, isNew: boolean) => void;
   onDeleteFund: (fundId: string) => void;
   onAdjustFundBalance: (fundId: string, deltaAmount: number) => void;
-  onEditSetup: () => void;
   onResetAll: () => void;
 }
 
@@ -47,7 +46,6 @@ export function PlanView({
   onSaveFund,
   onDeleteFund,
   onAdjustFundBalance,
-  onEditSetup,
   onResetAll,
 }: PlanViewProps) {
   const [confirmReset, setConfirmReset] = useState(false);
@@ -61,21 +59,11 @@ export function PlanView({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <span className="meta-tag block">Spending & Savings Guide</span>
-          <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
-            Savings Plan
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={onEditSetup}
-          className="m3-btn-tonal inline-flex min-h-[42px] items-center gap-2 px-5 text-[13px] font-semibold whitespace-nowrap self-start sm:self-auto cursor-pointer"
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          Re-run Setup Wizard
-        </button>
+      <div>
+        <span className="meta-tag block">Spending &amp; Savings Guide</span>
+        <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
+          Savings Plan
+        </h1>
       </div>
 
       {/* 1. Multiple Saving Goals Hub */}
@@ -256,7 +244,7 @@ export function PlanView({
               <div>
                 <p className="text-sm font-bold text-[var(--md-on-surface)]">Start fresh</p>
                 <p className="text-xs text-[var(--md-on-surface-variant)]">
-                  Erase all local and cloud data, then restart setup.
+                  Erase all local and cloud data. Each month starts from zero income.
                 </p>
               </div>
               {!confirmReset && (
