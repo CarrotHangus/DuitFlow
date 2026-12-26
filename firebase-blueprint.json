@@ -604,7 +604,7 @@
         "page": {
           "type": "string",
           "description": "App section related to the feedback.",
-          "enum": ["dashboard", "commitments", "spending", "plan", "settings", "general"],
+          "enum": ["dashboard", "commitments", "spending", "plan", "debts", "settings", "general"],
           "maxLength": 24
         },
         "status": {
@@ -642,6 +642,80 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PersonalDebt": {
+      "title": "PersonalDebt",
+      "description": "Informal debt or IOU reminder with friends, family, or other people (either money the user owes or money owed to the user).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this personal debt note.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "personName": {
+          "type": "string",
+          "description": "Name of the friend, family member, or person involved.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "direction": {
+          "type": "string",
+          "description": "Whether the user owes this person or this person owes the user.",
+          "enum": ["i_owe", "owed_to_me"],
+          "maxLength": 16
+        },
+        "amount": {
+          "type": "number",
+          "description": "Total debt amount (> 0)."
+        },
+        "paidAmount": {
+          "type": "number",
+          "description": "Amount already repaid toward this debt (0 to amount)."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional note describing what the debt is for.",
+          "maxLength": 120
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "Optional reminder due date in YYYY-MM-DD format or empty string."
+        },
+        "isSettled": {
+          "type": "boolean",
+          "description": "Whether this debt has been fully settled."
+        },
+        "settledDate": {
+          "type": "string",
+          "description": "Optional date when the debt was settled in YYYY-MM-DD format or empty string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "personName",
+        "direction",
+        "amount",
+        "paidAmount",
+        "reason",
+        "dueDate",
+        "isSettled",
+        "settledDate",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -676,6 +750,10 @@
     "/users/{userId}/monthlyIncomes/{monthKey}": {
       "schema": { "$ref": "#/entities/MonthlyIncome" },
       "description": "Stores per-month income overrides so editing one month does not alter other months."
+    },
+    "/users/{userId}/personalDebts/{debtId}": {
+      "schema": { "$ref": "#/entities/PersonalDebt" },
+      "description": "Stores personal debt and IOU reminders (money owed to or by friends, family, and others)."
     },
     "/feedback/{feedbackId}": {
       "schema": { "$ref": "#/entities/FeedbackItem" },

@@ -55,16 +55,20 @@ export function CommitmentsView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | 'unpaid' | 'paid'>('all');
+  const [formOpen, setFormOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Commitment | null>(null);
 
   useEffect(() => {
-    if (!pendingDelete) return;
+    if (!pendingDelete && !formOpen) return;
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setPendingDelete(null);
+      if (e.key === 'Escape') {
+        if (pendingDelete) setPendingDelete(null);
+        else if (formOpen) closeForm();
+      }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingDelete]);
+  }, [pendingDelete, formOpen]);
 
   const currencySymbol = CURRENCY_META[currency].symbol;
   const installmentSummary = useMemo(
@@ -87,6 +91,16 @@ export function CommitmentsView({
     setScope('recurring');
     setEditingId(null);
     setError(null);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    resetForm();
+  }
+
+  function openAddModal() {
+    resetForm();
+    setFormOpen(true);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -119,7 +133,7 @@ export function CommitmentsView({
       excludedMonths: existing?.excludedMonths ?? [],
     };
     onSaveCommitment(item, !existing);
-    resetForm();
+    closeForm();
   }
 
   function handleStartEdit(item: Commitment) {
@@ -130,6 +144,7 @@ export function CommitmentsView({
     setDueDay(String(item.dueDay));
     setScope(item.monthKey ? 'month' : 'recurring');
     setError(null);
+    setFormOpen(true);
   }
 
   function handleQuickPreset(preset: (typeof COMMITMENT_PRESETS)[number]) {
@@ -167,11 +182,22 @@ export function CommitmentsView({
 
   return (
     <div className="space-y-5">
-      <div>
-        <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)} · Bills &amp; Installments</span>
-        <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
-          Commitments
-        </h1>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)} · Bills &amp; Installments</span>
+          <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
+            Commitments
+          </h1>
+        </div>
+        <button
+          type="button"
+          data-testid="open-add-commitment-btn"
+          onClick={openAddModal}
+          className="m3-btn-filled min-h-[44px] px-5 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer shrink-0"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
+          Add Commitment
+        </button>
       </div>
 
       <section className="m3-card p-6 sm:p-7">
@@ -248,175 +274,9 @@ export function CommitmentsView({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          className="m3-card lg:col-span-5 p-6 sm:p-7 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
-              {editingId ? 'Edit Commitment' : 'Add Commitment'}
-            </h2>
-            {editingId && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-                Cancel
-              </button>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="c-form-name" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-              Name
-            </label>
-            <input
-              id="c-form-name"
-              type="text"
-              placeholder="e.g. Gym Membership"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError(null);
-              }}
-              className="m3-input w-full min-h-[48px] px-4 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label htmlFor="c-form-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Monthly amount ({currencySymbol})
-              </label>
-              <input
-                id="c-form-amount"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                placeholder="120"
-                value={amount}
-                onChange={(e) => {
-                  setAmount(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="c-form-due" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Due day (1–31)
-              </label>
-              <input
-                id="c-form-due"
-                type="number"
-                min="1"
-                max="31"
-                value={dueDay}
-                onChange={(e) => setDueDay(e.target.value)}
-                className="m3-input w-full min-h-[48px] px-4 font-num text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="c-form-cat" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-              Category
-            </label>
-            <select
-              id="c-form-cat"
-              value={category}
-              onChange={(e) => setCategory(e.target.value as CommitmentCategory)}
-              className="m3-input w-full min-h-[48px] px-4 text-sm"
-            >
-              {COMMITMENT_CATEGORIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <span className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-              Applies to
-            </span>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setScope('recurring')}
-                className={`min-h-[40px] px-3 text-xs font-semibold transition-all cursor-pointer ${
-                  scope === 'recurring'
-                    ? 'rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)]'
-                    : 'rounded-[12px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)]'
-                }`}
-              >
-                From {formatMonthLabel(currentMonthKey)} onwards
-              </button>
-              <button
-                type="button"
-                onClick={() => setScope('month')}
-                className={`min-h-[40px] px-3 text-xs font-semibold transition-all cursor-pointer ${
-                  scope === 'month'
-                    ? 'rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)]'
-                    : 'rounded-[12px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)]'
-                }`}
-              >
-                Only {formatMonthLabel(currentMonthKey)}
-              </button>
-            </div>
-          </div>
-
-          {error && (
-            <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            className="m3-btn-filled w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold cursor-pointer"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            {editingId ? 'Save Changes' : 'Add Commitment'}
-          </button>
-
-          {!editingId && (
-            <div className="pt-4 border-t m3-divider">
-              <span className="meta-tag block mb-2.5">Quick add presets</span>
-              <div className="flex flex-wrap gap-2">
-                {COMMITMENT_PRESETS.map((preset) => {
-                  const exists = commitments.some(
-                    (c) => c.name.toLowerCase() === preset.name.toLowerCase(),
-                  );
-                  return (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      disabled={exists}
-                      onClick={() => handleQuickPreset(preset)}
-                      className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap ${
-                        exists
-                          ? 'bg-[var(--md-surface-high)] text-[var(--md-on-surface-variant)] opacity-55 cursor-default'
-                          : 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] hover:brightness-95 cursor-pointer'
-                      }`}
-                    >
-                      + {preset.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </form>
-
-        <section className="m3-card lg:col-span-7 p-6 sm:p-7">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
+      <section className="m3-card p-6 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
               Bills for {formatMonthLabel(currentMonthKey)} ({filtered.length})
             </h2>
             <div className="flex items-center gap-1">
@@ -526,8 +386,7 @@ export function CommitmentsView({
               })}
             </ul>
           )}
-        </section>
-      </div>
+      </section>
 
       <InstallmentsSection
         currency={currency}
@@ -537,6 +396,201 @@ export function CommitmentsView({
         onTogglePaid={onToggleInstallmentPaid}
         onDeleteInstallment={onDeleteInstallment}
       />
+
+      {formOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
+          role="presentation"
+          onClick={closeForm}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="commitment-modal-title"
+            data-testid="commitment-form-modal"
+            className="m3-menu w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)}</span>
+                <h2
+                  id="commitment-modal-title"
+                  className="mt-1 text-[20px] font-bold text-[var(--md-on-surface)]"
+                >
+                  {editingId ? 'Edit Commitment' : 'Add Commitment'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close commitment dialog"
+                onClick={closeForm}
+                className="m3-icon-btn h-9 w-9 inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="c-form-name" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                  Name
+                </label>
+                <input
+                  id="c-form-name"
+                  type="text"
+                  placeholder="e.g. Gym Membership"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  autoFocus
+                  className="m3-input w-full min-h-[48px] px-4 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="c-form-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Monthly amount ({currencySymbol})
+                  </label>
+                  <input
+                    id="c-form-amount"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="120"
+                    value={amount}
+                    onChange={(e) => {
+                      setAmount(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="c-form-due" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Due day (1–31)
+                  </label>
+                  <input
+                    id="c-form-due"
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={dueDay}
+                    onChange={(e) => setDueDay(e.target.value)}
+                    className="m3-input w-full min-h-[48px] px-4 font-num text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="c-form-cat" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                  Category
+                </label>
+                <select
+                  id="c-form-cat"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as CommitmentCategory)}
+                  className="m3-input w-full min-h-[48px] px-4 text-sm"
+                >
+                  {COMMITMENT_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <span className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                  Applies to
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setScope('recurring')}
+                    className={`min-h-[40px] px-3 text-xs font-semibold transition-all cursor-pointer ${
+                      scope === 'recurring'
+                        ? 'rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                        : 'rounded-[12px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)]'
+                    }`}
+                  >
+                    From {formatMonthLabel(currentMonthKey)} onwards
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScope('month')}
+                    className={`min-h-[40px] px-3 text-xs font-semibold transition-all cursor-pointer ${
+                      scope === 'month'
+                        ? 'rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)]'
+                        : 'rounded-[12px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)]'
+                    }`}
+                  >
+                    Only {formatMonthLabel(currentMonthKey)}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
+                  {error}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="m3-btn-outlined min-h-[44px] px-4 text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="m3-btn-filled min-h-[44px] inline-flex items-center justify-center gap-2 px-5 text-xs sm:text-sm font-semibold cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.5} />
+                  {editingId ? 'Save Changes' : 'Add Commitment'}
+                </button>
+              </div>
+            </form>
+
+            {!editingId && (
+              <div className="pt-4 border-t m3-divider">
+                <span className="meta-tag block mb-2.5">Quick add presets</span>
+                <div className="flex flex-wrap gap-2">
+                  {COMMITMENT_PRESETS.map((preset) => {
+                    const exists = commitments.some(
+                      (c) => c.name.toLowerCase() === preset.name.toLowerCase(),
+                    );
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        disabled={exists}
+                        onClick={() => {
+                          handleQuickPreset(preset);
+                          closeForm();
+                        }}
+                        className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap ${
+                          exists
+                            ? 'bg-[var(--md-surface-high)] text-[var(--md-on-surface-variant)] opacity-55 cursor-default'
+                            : 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] hover:brightness-95 cursor-pointer'
+                        }`}
+                      >
+                        + {preset.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {pendingDelete && (
         <div

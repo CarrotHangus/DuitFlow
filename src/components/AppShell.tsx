@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  HandCoins,
   Inbox,
   LayoutDashboard,
   MessageSquarePlus,
@@ -32,6 +33,7 @@ const NAV_ITEMS: { id: AppView; label: string; shortLabel: string; icon: typeof 
   { id: 'commitments', label: 'Commitments', shortLabel: 'Bills', icon: Receipt },
   { id: 'spending', label: 'Spending', shortLabel: 'Spend', icon: Wallet },
   { id: 'plan', label: 'Savings Plan', shortLabel: 'Plan', icon: PieChart },
+  { id: 'debts', label: 'Debts', shortLabel: 'Debts', icon: HandCoins },
 ];
 
 export function AppShell({
@@ -71,7 +73,7 @@ export function AppShell({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className={`min-h-[38px] px-5 rounded-full text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[38px] px-3.5 xl:px-5 rounded-full text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'
                     : 'text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-high)] hover:text-[var(--md-on-surface)]'
@@ -161,7 +163,7 @@ export function AppShell({
       {/* Mobile M3 Expressive Bottom Navigation Bar (66px; 56+66=122px ≈ 14.4% of 844px) */}
       <nav
         aria-label="Mobile navigation"
-        className="m3-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[66px] grid grid-cols-4 items-center px-2"
+        className="m3-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[66px] grid grid-cols-5 items-center px-1"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

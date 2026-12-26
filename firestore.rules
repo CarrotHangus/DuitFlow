@@ -95,9 +95,13 @@ service cloud.firestore {
       return t is string && t.size() <= 16 && t in ['bug', 'feedback', 'feature'];
     }
 
+    function isValidDebtDirection(d) {
+      return d is string && d.size() <= 16 && d in ['i_owe', 'owed_to_me'];
+    }
+
     function isValidFeedbackPage(p) {
       return p is string && p.size() <= 24 && p in [
-        'dashboard', 'commitments', 'spending', 'plan', 'settings', 'general'
+        'dashboard', 'commitments', 'spending', 'plan', 'debts', 'settings', 'general'
       ];
     }
 
@@ -299,6 +303,30 @@ service cloud.firestore {
         && isFiniteNonNegative(data.balance, 1000000000)
         && isFiniteRange(data.annualReturnRate, 0, 100)
         && data.note is string && data.note.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalDebt(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'personName', 'direction', 'amount', 'paidAmount',
+          'reason', 'dueDate', 'isSettled', 'settledDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'personName', 'direction', 'amount', 'paidAmount',
+          'reason', 'dueDate', 'isSettled', 'settledDate', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 80
+        && isValidDebtDirection(data.direction)
+        && isFinitePositive(data.amount, 10000000)
+        && isFiniteRange(data.paidAmount, 0, data.amount)
+        && data.reason is string && data.reason.size() <= 120
+        && isValidOptionalDateKey(data.dueDate)
+        && data.isSettled is bool
+        && isValidOptionalDateKey(data.settledDate)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -567,6 +595,38 @@ service cloud.firestore {
           ]);
 
         allow delete: if isVerified() && isValidId(userId) && isValidMonthKey(monthKey) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Personal Debts / IOUs (Friends, Family, etc.) ---
+      match /personalDebts/{debtId} {
+        allow get: if isValidId(userId) && isValidId(debtId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(debtId)
+          && isOwner(userId)
+          && isValidPersonalDebt(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(debtId)
+          && isOwner(userId)
+          && isValidPersonalDebt(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'isSettled', 'settledDate', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'personName', 'direction', 'amount', 'paidAmount',
+              'reason', 'dueDate', 'isSettled', 'settledDate', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(debtId) && isOwner(userId) && existing().ownerId == request.auth.uid;
       }
     }
 

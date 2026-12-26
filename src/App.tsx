@@ -14,6 +14,7 @@ import type {
   InstallmentPlan,
   MonthlyIncome,
   MonthlySnapshot,
+  PersonalDebt,
   SavingsGoal,
   StrategyId,
 } from './types/finance';
@@ -52,6 +53,7 @@ import {
   deleteExternalFundFromCloud,
   deleteInstallmentFromCloud,
   deleteMonthlyIncomeFromCloud,
+  deletePersonalDebtFromCloud,
   deleteSavingsGoalFromCloud,
   endCommitmentFromMonthInCloud,
   eraseAllUserDataFromCloud,
@@ -70,6 +72,7 @@ import {
   upsertInstallmentToCloud,
   upsertMonthlyIncomeToCloud,
   upsertMonthlySnapshotToCloud,
+  upsertPersonalDebtToCloud,
   upsertSavingsGoalToCloud,
 } from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -85,6 +88,7 @@ import { SignInPage } from './components/SignInPage';
 import { LegalPage, resolveLegalRoute, type LegalDoc } from './components/LegalPage';
 import { FeedbackView } from './components/FeedbackView';
 import { AdminFeedbackView } from './components/AdminFeedbackView';
+import { DebtsView } from './components/DebtsView';
 
 function DuitFlowApp() {
   const [state, setState] = useState<FinanceState>(() => createEmptyState());
@@ -802,6 +806,45 @@ function DuitFlowApp() {
     }
   }
 
+  async function handleSavePersonalDebt(debt: PersonalDebt, isNew: boolean) {
+    const existingList = state.personalDebts ?? [];
+    const nextDebts = isNew
+      ? [debt, ...existingList]
+      : existingList.map((d) => (d.id === debt.id ? debt : d));
+    setState((prev) => ({ ...prev, personalDebts: nextDebts }));
+    showToast(
+      isNew
+        ? `Added reminder for ${debt.personName}.`
+        : debt.isSettled
+        ? `Marked ${debt.personName} as settled.`
+        : `Updated reminder for ${debt.personName}.`,
+    );
+    if (user) {
+      try {
+        await ensureCloudProfile();
+        await upsertPersonalDebtToCloud(user.uid, debt);
+      } catch (err) {
+        console.error('Personal debt save failed:', err);
+      }
+    }
+  }
+
+  async function handleDeletePersonalDebt(debtId: string) {
+    const target = (state.personalDebts ?? []).find((d) => d.id === debtId);
+    setState((prev) => ({
+      ...prev,
+      personalDebts: (prev.personalDebts ?? []).filter((d) => d.id !== debtId),
+    }));
+    if (target) showToast(`Removed reminder for ${target.personName}.`);
+    if (user && cloudProfileExistsRef.current) {
+      try {
+        await deletePersonalDebtFromCloud(user.uid, debtId);
+      } catch (err) {
+        console.error('Personal debt delete failed:', err);
+      }
+    }
+  }
+
   async function handleResetAll() {
     setSyncBusy(true);
     try {
@@ -873,6 +916,7 @@ function DuitFlowApp() {
           cur.savingsGoals.length > 0 ||
           (cur.externalFunds?.length ?? 0) > 0 ||
           (cur.installments?.length ?? 0) > 0 ||
+          (cur.personalDebts?.length ?? 0) > 0 ||
           (cur.monthlyIncomes?.length ?? 0) > 0;
         if (hasLocalData) {
           await seedFullStateToCloud(user.uid, cur);
@@ -1062,6 +1106,16 @@ function DuitFlowApp() {
               onDeleteFund={(id) => void handleDeleteExternalFund(id)}
               onAdjustFundBalance={(id, delta) => void handleAdjustExternalFundBalance(id, delta)}
               onResetAll={() => void handleResetAll()}
+            />
+          )}
+
+          {activeView === 'debts' && (
+            <DebtsView
+              currency={state.profile.currency}
+              debts={state.personalDebts ?? []}
+              onSaveDebt={(d, isNew) => void handleSavePersonalDebt(d, isNew)}
+              onDeleteDebt={(id) => void handleDeletePersonalDebt(id)}
+              onNotify={showToast}
             />
           )}
 

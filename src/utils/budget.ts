@@ -12,6 +12,8 @@ import {
   InstallmentPlan,
   MonthlyIncome,
   MonthlySnapshot,
+  PersonalDebt,
+  PersonalDebtDirection,
   SavingsGoal,
   StrategyId,
   VALIDATION_LIMITS,
@@ -1081,5 +1083,175 @@ export function validateExternalFundInput(input: {
   }
   return null;
 }
+
+export function getDebtRemaining(debt: Pick<PersonalDebt, 'amount' | 'paidAmount' | 'isSettled'>): number {
+  if (debt.isSettled) return 0;
+  const total = Math.max(0, Number.isFinite(debt.amount) ? debt.amount : 0);
+  const paid = Math.max(0, Math.min(total, Number.isFinite(debt.paidAmount) ? debt.paidAmount : 0));
+  return roundMoney(Math.max(0, total - paid));
+}
+
+export type DebtDueState = 'settled' | 'none' | 'overdue' | 'due_today' | 'due_soon' | 'upcoming';
+
+export interface DebtReminderStatus {
+  state: DebtDueState;
+  daysDiff: number | null;
+  label: string;
+}
+
+function parseLocalDateKey(dateKey: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(year, month - 1, day);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+    return null;
+  }
+  return d;
+}
+
+export function getDebtReminderStatus(
+  debt: Pick<PersonalDebt, 'dueDate' | 'isSettled'>,
+  todayDateKey = getCurrentDateKey(),
+): DebtReminderStatus {
+  if (debt.isSettled) {
+    return { state: 'settled', daysDiff: null, label: 'Settled' };
+  }
+  if (!debt.dueDate) {
+    return { state: 'none', daysDiff: null, label: 'No due date' };
+  }
+  const due = parseLocalDateKey(debt.dueDate);
+  const today = parseLocalDateKey(todayDateKey);
+  if (!due || !today) {
+    return { state: 'none', daysDiff: null, label: 'No due date' };
+  }
+  const daysDiff = Math.round((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (daysDiff < 0) {
+    const overdue = Math.abs(daysDiff);
+    return {
+      state: 'overdue',
+      daysDiff,
+      label: `Overdue by ${overdue} day${overdue === 1 ? '' : 's'}`,
+    };
+  }
+  if (daysDiff === 0) {
+    return { state: 'due_today', daysDiff: 0, label: 'Due today' };
+  }
+  if (daysDiff <= 7) {
+    return {
+      state: 'due_soon',
+      daysDiff,
+      label: `Due in ${daysDiff} day${daysDiff === 1 ? '' : 's'}`,
+    };
+  }
+  const formatted = due.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return { state: 'upcoming', daysDiff, label: `Due ${formatted}` };
+}
+
+export interface PersonalDebtsSummary {
+  totalIOwe: number;
+  totalOwedToMe: number;
+  netBalance: number;
+  openIOweCount: number;
+  openOwedToMeCount: number;
+  settledCount: number;
+  overdueCount: number;
+  dueSoonCount: number;
+}
+
+export function summarizePersonalDebts(
+  debts: PersonalDebt[],
+  todayDateKey = getCurrentDateKey(),
+): PersonalDebtsSummary {
+  let totalIOwe = 0;
+  let totalOwedToMe = 0;
+  let openIOweCount = 0;
+  let openOwedToMeCount = 0;
+  let settledCount = 0;
+  let overdueCount = 0;
+  let dueSoonCount = 0;
+
+  for (const debt of debts) {
+    if (debt.isSettled) {
+      settledCount += 1;
+      continue;
+    }
+    const rem = getDebtRemaining(debt);
+    if (debt.direction === 'i_owe') {
+      totalIOwe += rem;
+      openIOweCount += 1;
+    } else {
+      totalOwedToMe += rem;
+      openOwedToMeCount += 1;
+    }
+    const status = getDebtReminderStatus(debt, todayDateKey);
+    if (status.state === 'overdue') overdueCount += 1;
+    else if (status.state === 'due_today' || status.state === 'due_soon') dueSoonCount += 1;
+  }
+
+  totalIOwe = roundMoney(totalIOwe);
+  totalOwedToMe = roundMoney(totalOwedToMe);
+  return {
+    totalIOwe,
+    totalOwedToMe,
+    netBalance: roundMoney(totalOwedToMe - totalIOwe),
+    openIOweCount,
+    openOwedToMeCount,
+    settledCount,
+    overdueCount,
+    dueSoonCount,
+  };
+}
+
+export function validatePersonalDebtInput(input: {
+  personName: string;
+  direction: PersonalDebtDirection;
+  amount: number;
+  paidAmount: number;
+  reason?: string;
+  dueDate?: string;
+}): string | null {
+  const trimmedName = input.personName.trim();
+  if (!trimmedName) return 'Enter the person\'s name.';
+  if (trimmedName.length > VALIDATION_LIMITS.maxNameLength) {
+    return `Name must be ${VALIDATION_LIMITS.maxNameLength} characters or fewer.`;
+  }
+  if (input.direction !== 'i_owe' && input.direction !== 'owed_to_me') {
+    return 'Choose whether you owe them or they owe you.';
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    return 'Amount must be greater than 0.';
+  }
+  if (input.amount > VALIDATION_LIMITS.maxAmount) {
+    return 'Amount exceeds the supported maximum.';
+  }
+  if (!Number.isFinite(input.paidAmount) || input.paidAmount < 0) {
+    return 'Paid amount must be 0 or greater.';
+  }
+  if (input.paidAmount > input.amount) {
+    return 'Paid amount cannot exceed the total debt amount.';
+  }
+  if (input.reason && input.reason.trim().length > VALIDATION_LIMITS.maxDescriptionLength) {
+    return `Note must be ${VALIDATION_LIMITS.maxDescriptionLength} characters or fewer.`;
+  }
+  if (input.dueDate && !VALIDATION_LIMITS.dateKeyPattern.test(input.dueDate)) {
+    return 'Enter a valid due date.';
+  }
+  return null;
+}
+
+export function buildDebtReminderMessage(debt: PersonalDebt, currency: CurrencyCode): string {
+  const remaining = getDebtRemaining(debt);
+  const amountText = formatCurrency(remaining, currency);
+  const reasonPart = debt.reason.trim() ? ` for ${debt.reason.trim()}` : '';
+  const duePart = debt.dueDate ? ` (due ${debt.dueDate})` : '';
+  if (debt.direction === 'owed_to_me') {
+    return `Hi ${debt.personName}, just a gentle reminder about the ${amountText}${reasonPart}${duePart}. No rush — let me know once settled. Thanks!`;
+  }
+  return `Hi ${debt.personName}, just a note to myself to pay you back ${amountText}${reasonPart}${duePart}. Will settle this soon!`;
+}
+
 
 

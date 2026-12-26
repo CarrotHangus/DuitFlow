@@ -38,6 +38,8 @@ import {
   type InstallmentPlan,
   type MonthlyIncome,
   type MonthlySnapshot,
+  type PersonalDebt,
+  type PersonalDebtDirection,
   type SavingsGoal,
 } from '../types/finance';
 import { migrateLegacyGoalIfNeeded, sanitizeString } from '../utils/budget';
@@ -301,6 +303,30 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
       };
     });
 
+    const personalDebtsPath = `users/${uid}/personalDebts`;
+    const personalDebtsSnap = await getDocs(
+      query(
+        collection(db, personalDebtsPath),
+        where('ownerId', '==', uid),
+        limit(150),
+      ),
+    );
+    const personalDebts: PersonalDebt[] = personalDebtsSnap.docs.map((d) => {
+      const p = d.data();
+      const direction: PersonalDebtDirection = p.direction === 'owed_to_me' ? 'owed_to_me' : 'i_owe';
+      return {
+        id: d.id,
+        personName: String(p.personName || ''),
+        direction,
+        amount: Number(p.amount) || 0,
+        paidAmount: Number(p.paidAmount) || 0,
+        reason: String(p.reason || ''),
+        dueDate: String(p.dueDate || ''),
+        isSettled: Boolean(p.isSettled),
+        settledDate: String(p.settledDate || ''),
+      };
+    });
+
     return {
       profile,
       commitments,
@@ -310,6 +336,7 @@ export async function fetchUserFinanceData(uid: string): Promise<FinanceState | 
       savingsGoals,
       externalFunds,
       installments,
+      personalDebts,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, userPath);
@@ -883,6 +910,25 @@ export async function seedFullStateToCloud(uid: string, state: FinanceState): Pr
       });
     }
 
+    for (const d of (state.personalDebts ?? []).slice(0, 40)) {
+      const safeAmount = clampNum(d.amount, 0.01, VALIDATION_LIMITS.maxAmount);
+      const safePaid = clampNum(d.paidAmount, 0, safeAmount);
+      batch.set(doc(db, 'users', uid, 'personalDebts', d.id), {
+        ownerId: uid,
+        personName: sanitizeString(d.personName, VALIDATION_LIMITS.maxNameLength),
+        direction: d.direction === 'owed_to_me' ? 'owed_to_me' : 'i_owe',
+        amount: safeAmount,
+        paidAmount: safePaid,
+        reason: sanitizeString(d.reason, VALIDATION_LIMITS.maxDescriptionLength),
+        dueDate: d.dueDate && VALIDATION_LIMITS.dateKeyPattern.test(d.dueDate) ? d.dueDate : '',
+        isSettled: Boolean(d.isSettled),
+        settledDate:
+          d.settledDate && VALIDATION_LIMITS.dateKeyPattern.test(d.settledDate) ? d.settledDate : '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -965,6 +1011,59 @@ export async function deleteInstallmentFromCloud(
   }
 }
 
+export async function upsertPersonalDebtToCloud(
+  uid: string,
+  debt: PersonalDebt,
+): Promise<void> {
+  const path = `users/${uid}/personalDebts/${debt.id}`;
+  const docRef = doc(db, 'users', uid, 'personalDebts', debt.id);
+  const safeAmount = clampNum(debt.amount, 0.01, VALIDATION_LIMITS.maxAmount);
+  const safePaid = clampNum(debt.paidAmount, 0, safeAmount);
+  const mutablePayload = {
+    personName: sanitizeString(debt.personName, VALIDATION_LIMITS.maxNameLength),
+    direction: debt.direction === 'owed_to_me' ? 'owed_to_me' : 'i_owe',
+    amount: safeAmount,
+    paidAmount: safePaid,
+    reason: sanitizeString(debt.reason, VALIDATION_LIMITS.maxDescriptionLength),
+    dueDate: debt.dueDate && VALIDATION_LIMITS.dateKeyPattern.test(debt.dueDate) ? debt.dueDate : '',
+    isSettled: Boolean(debt.isSettled),
+    settledDate:
+      debt.settledDate && VALIDATION_LIMITS.dateKeyPattern.test(debt.settledDate)
+        ? debt.settledDate
+        : '',
+    updatedAt: serverTimestamp(),
+  };
+  let op: OperationType = OperationType.GET;
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      op = OperationType.UPDATE;
+      await updateDoc(docRef, mutablePayload);
+    } else {
+      op = OperationType.CREATE;
+      await setDoc(docRef, {
+        ownerId: uid,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, op, path);
+  }
+}
+
+export async function deletePersonalDebtFromCloud(
+  uid: string,
+  debtId: string,
+): Promise<void> {
+  const path = `users/${uid}/personalDebts/${debtId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'personalDebts', debtId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 const USER_SUBCOLLECTIONS = [
   'commitments',
   'installments',
@@ -973,6 +1072,7 @@ const USER_SUBCOLLECTIONS = [
   'monthlyIncomes',
   'savingsGoals',
   'externalFunds',
+  'personalDebts',
 ] as const;
 
 export async function eraseAllUserDataFromCloud(uid: string): Promise<void> {
@@ -1036,6 +1136,7 @@ function mapFeedbackDoc(id: string, raw: Record<string, unknown>): FeedbackItem 
     rawPage === 'commitments' ||
     rawPage === 'spending' ||
     rawPage === 'plan' ||
+    rawPage === 'debts' ||
     rawPage === 'settings' ||
     rawPage === 'general'
       ? rawPage

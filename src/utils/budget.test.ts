@@ -28,11 +28,16 @@ import {
   syncProfileFromGoals,
   toggleCommitmentPaidMonths,
   toggleInstallmentPaidMonths,
+  buildDebtReminderMessage,
+  getDebtRemaining,
+  getDebtReminderStatus,
+  summarizePersonalDebts,
   validateCommitmentInput,
   validateExpenseInput,
   validateExternalFundInput,
   validateIncomeStep,
   validateInstallmentInput,
+  validatePersonalDebtInput,
   validateSavingsGoalInput,
 } from './budget';
 import type {
@@ -43,6 +48,7 @@ import type {
   InstallmentPlan,
   MonthlyIncome,
   MonthlySnapshot,
+  PersonalDebt,
   SavingsGoal,
 } from '../types/finance';
 
@@ -475,6 +481,84 @@ test('installment plan status, toggling, validation, and summary integration wor
   assert.ok(validateInstallmentInput({ name: 'Phone', monthlyAmount: 100, totalMonths: 6, priorPaidMonths: 7, startMonthKey: '2026-12', dueDay: 15 }) !== null);
   assert.equal(validateInstallmentInput({ name: 'Phone', provider: 'Atome', monthlyAmount: 150, totalMonths: 3, priorPaidMonths: 1, startMonthKey: '2026-11', dueDay: 10 }), null);
 });
+
+test('personal debt helpers compute balances, reminder statuses, messages, and validation', () => {
+  const debts: PersonalDebt[] = [
+    {
+      id: 'd1',
+      personName: 'Ali',
+      direction: 'owed_to_me',
+      amount: 120,
+      paidAmount: 40,
+      reason: 'Dinner split',
+      dueDate: '2026-12-20',
+      isSettled: false,
+      settledDate: '',
+    },
+    {
+      id: 'd2',
+      personName: 'Aina',
+      direction: 'i_owe',
+      amount: 100,
+      paidAmount: 0,
+      reason: 'Concert ticket',
+      dueDate: '2026-12-26',
+      isSettled: false,
+      settledDate: '',
+    },
+    {
+      id: 'd3',
+      personName: 'Mom',
+      direction: 'i_owe',
+      amount: 50,
+      paidAmount: 0,
+      reason: 'Groceries',
+      dueDate: '2026-12-30',
+      isSettled: false,
+      settledDate: '',
+    },
+    {
+      id: 'd4',
+      personName: 'Danish',
+      direction: 'owed_to_me',
+      amount: 60,
+      paidAmount: 60,
+      reason: 'Petrol',
+      dueDate: '2026-12-10',
+      isSettled: true,
+      settledDate: '2026-12-11',
+    },
+  ];
+
+  assert.equal(getDebtRemaining(debts[0]), 80);
+  assert.equal(getDebtRemaining(debts[3]), 0);
+
+  assert.equal(getDebtReminderStatus(debts[0], '2026-12-26').state, 'overdue');
+  assert.equal(getDebtReminderStatus(debts[0], '2026-12-26').label, 'Overdue by 6 days');
+  assert.equal(getDebtReminderStatus(debts[1], '2026-12-26').state, 'due_today');
+  assert.equal(getDebtReminderStatus(debts[2], '2026-12-26').state, 'due_soon');
+  assert.equal(getDebtReminderStatus(debts[3], '2026-12-26').state, 'settled');
+
+  const summary = summarizePersonalDebts(debts, '2026-12-26');
+  assert.equal(summary.totalOwedToMe, 80);
+  assert.equal(summary.totalIOwe, 150);
+  assert.equal(summary.netBalance, -70);
+  assert.equal(summary.openOwedToMeCount, 1);
+  assert.equal(summary.openIOweCount, 2);
+  assert.equal(summary.settledCount, 1);
+  assert.equal(summary.overdueCount, 1);
+  assert.equal(summary.dueSoonCount, 2);
+
+  assert.ok(buildDebtReminderMessage(debts[0], 'MYR').includes('RM80'));
+  assert.ok(buildDebtReminderMessage(debts[0], 'MYR').includes('Ali'));
+
+  assert.ok(validatePersonalDebtInput({ personName: '', direction: 'i_owe', amount: 10, paidAmount: 0 }) !== null);
+  assert.ok(validatePersonalDebtInput({ personName: 'Ali', direction: 'i_owe', amount: 0, paidAmount: 0 }) !== null);
+  assert.ok(validatePersonalDebtInput({ personName: 'Ali', direction: 'i_owe', amount: 50, paidAmount: 60 }) !== null);
+  assert.ok(validatePersonalDebtInput({ personName: 'Ali', direction: 'owed_to_me', amount: 50, paidAmount: 0, dueDate: '26-12-2026' }) !== null);
+  assert.equal(validatePersonalDebtInput({ personName: 'Ali', direction: 'owed_to_me', amount: 50, paidAmount: 10, reason: 'Lunch', dueDate: '2026-12-30' }), null);
+});
+
 
 
 

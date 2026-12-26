@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   CURRENCY_META,
   EXPENSE_CATEGORIES,
@@ -45,6 +45,8 @@ export function SpendingView({
   const [date, setDate] = useState(defaultDate);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -52,6 +54,15 @@ export function SpendingView({
       currentMonthKey === getCurrentMonthKey() ? getCurrentDateKey() : `${currentMonthKey}-01`,
     );
   }, [currentMonthKey]);
+
+  useEffect(() => {
+    if (!formOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') closeForm();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [formOpen]);
 
   const currencySymbol = CURRENCY_META[currency].symbol;
 
@@ -66,6 +77,37 @@ export function SpendingView({
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   }, [monthExpenses, searchQuery, categoryFilter]);
 
+  function resetForm() {
+    setDescription('');
+    setAmount('');
+    setCategory('food');
+    setDate(
+      currentMonthKey === getCurrentMonthKey() ? getCurrentDateKey() : `${currentMonthKey}-01`,
+    );
+    setEditingId(null);
+    setError(null);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    resetForm();
+  }
+
+  function openAddModal() {
+    resetForm();
+    setFormOpen(true);
+  }
+
+  function handleStartEdit(exp: Expense) {
+    setEditingId(exp.id);
+    setDescription(exp.description);
+    setAmount(String(exp.amount));
+    setCategory(exp.category);
+    setDate(exp.date);
+    setError(null);
+    setFormOpen(true);
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const amountVal = Number(amount);
@@ -75,29 +117,39 @@ export function SpendingView({
       return;
     }
     const derivedMonthKey = date.slice(0, 7);
+    const existing = editingId ? monthExpenses.find((x) => x.id === editingId) : undefined;
     onSaveExpense(
       {
-        id: generateId('e'),
+        id: existing ? existing.id : generateId('e'),
         description: description.trim(),
         amount: amountVal,
         category,
         date,
         monthKey: derivedMonthKey,
       },
-      true,
+      !existing,
     );
-    setDescription('');
-    setAmount('');
-    setError(null);
+    closeForm();
   }
 
   return (
     <div className="space-y-5">
-      <div>
-        <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)}</span>
-        <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
-          Spending Log
-        </h1>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)}</span>
+          <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
+            Spending Log
+          </h1>
+        </div>
+        <button
+          type="button"
+          data-testid="open-add-expense-btn"
+          onClick={openAddModal}
+          className="m3-btn-filled min-h-[44px] px-5 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer shrink-0"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
+          Log Expense
+        </button>
       </div>
 
       <section className="m3-card p-6 sm:p-7">
@@ -213,105 +265,10 @@ export function SpendingView({
         </ul>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          className="m3-card lg:col-span-5 p-6 sm:p-7 space-y-4"
-        >
-          <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">Log Expense</h2>
-
-          <div>
-            <label htmlFor="e-desc" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-              Description
-            </label>
-            <input
-              id="e-desc"
-              type="text"
-              placeholder="e.g. Weekly groceries"
-              value={description}
-              onChange={(e) => {
-                setDescription(e.target.value);
-                if (error) setError(null);
-              }}
-              className="m3-input w-full min-h-[48px] px-4 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label htmlFor="e-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Amount ({currencySymbol})
-              </label>
-              <input
-                id="e-amount"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                placeholder="45.00"
-                value={amount}
-                onChange={(e) => {
-                  setAmount(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="e-date" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Date
-              </label>
-              <input
-                id="e-date"
-                type="date"
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="m3-input w-full min-h-[48px] px-4 font-num text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="e-cat" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-              Category
-            </label>
-            <select
-              id="e-cat"
-              value={category}
-              onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
-              className="m3-input w-full min-h-[48px] px-4 text-sm"
-            >
-              {EXPENSE_CATEGORIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {error && (
-            <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            className="m3-btn-filled w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold cursor-pointer"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            Add Expense
-          </button>
-        </form>
-
-        <section className="m3-card lg:col-span-7 p-6 sm:p-7">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
-              Transactions ({filtered.length})
+      <section className="m3-card p-6 sm:p-7">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <h2 className="text-[18px] font-bold text-[var(--md-on-surface)]">
+            Transactions ({filtered.length})
             </h2>
             <div className="flex items-center gap-2.5">
               <div className="relative flex-1 sm:w-44">
@@ -361,10 +318,18 @@ export function SpendingView({
                         {cat?.label ?? 'Other'} · {exp.date}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-num text-sm font-bold text-[var(--md-tertiary)]">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-num text-sm font-bold text-[var(--md-tertiary)] mr-1">
                         -{formatCurrency(exp.amount, currency)}
                       </span>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${exp.description}`}
+                        onClick={() => handleStartEdit(exp)}
+                        className="m3-icon-btn h-[36px] w-[36px] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         aria-label={`Delete ${exp.description}`}
@@ -379,8 +344,142 @@ export function SpendingView({
               })}
             </ul>
           )}
-        </section>
-      </div>
+      </section>
+
+      {formOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
+          role="presentation"
+          onClick={closeForm}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="expense-modal-title"
+            data-testid="expense-form-modal"
+            className="m3-menu w-full max-w-md max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)}</span>
+                <h2
+                  id="expense-modal-title"
+                  className="mt-1 text-[20px] font-bold text-[var(--md-on-surface)]"
+                >
+                  {editingId ? 'Edit Expense' : 'Log Expense'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close expense dialog"
+                onClick={closeForm}
+                className="m3-icon-btn h-9 w-9 inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="e-desc" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                  Description
+                </label>
+                <input
+                  id="e-desc"
+                  type="text"
+                  placeholder="e.g. Weekly groceries"
+                  value={description}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  autoFocus
+                  className="m3-input w-full min-h-[48px] px-4 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="e-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Amount ({currencySymbol})
+                  </label>
+                  <input
+                    id="e-amount"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="45.00"
+                    value={amount}
+                    onChange={(e) => {
+                      setAmount(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="m3-input no-spin w-full min-h-[48px] px-4 font-num text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="e-date" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Date
+                  </label>
+                  <input
+                    id="e-date"
+                    type="date"
+                    value={date}
+                    onChange={(e) => {
+                      setDate(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="m3-input w-full min-h-[48px] px-4 font-num text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="e-cat" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                  Category
+                </label>
+                <select
+                  id="e-cat"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
+                  className="m3-input w-full min-h-[48px] px-4 text-sm"
+                >
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {error && (
+                <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
+                  {error}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="m3-btn-outlined min-h-[44px] px-4 text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="m3-btn-filled min-h-[44px] inline-flex items-center justify-center gap-2 px-5 text-xs sm:text-sm font-semibold cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.5} />
+                  {editingId ? 'Save Changes' : 'Add Expense'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

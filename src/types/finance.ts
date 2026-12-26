@@ -46,6 +46,7 @@ export type AppView =
   | 'commitments'
   | 'spending'
   | 'plan'
+  | 'debts'
   | 'settings'
   | 'feedback'
   | 'admin-feedback';
@@ -56,6 +57,7 @@ export type FeedbackPage =
   | 'commitments'
   | 'spending'
   | 'plan'
+  | 'debts'
   | 'settings'
   | 'general';
 export type FeedbackStatus = 'open' | 'in_review' | 'resolved' | 'closed';
@@ -169,6 +171,20 @@ export interface MonthlyIncome {
   sideIncome: number;
 }
 
+export type PersonalDebtDirection = 'i_owe' | 'owed_to_me';
+
+export interface PersonalDebt {
+  id: string;
+  personName: string;
+  direction: PersonalDebtDirection;
+  amount: number;
+  paidAmount: number;
+  reason: string;
+  dueDate: string; // YYYY-MM-DD or ''
+  isSettled: boolean;
+  settledDate: string; // YYYY-MM-DD or ''
+}
+
 export interface FinanceState {
   profile: BudgetProfile;
   commitments: Commitment[];
@@ -178,6 +194,7 @@ export interface FinanceState {
   savingsGoals: SavingsGoal[];
   externalFunds: ExternalFund[];
   installments: InstallmentPlan[];
+  personalDebts?: PersonalDebt[];
 }
 
 export const CURRENCY_META: Record<CurrencyCode, { symbol: string; label: string; locale: string }> = {
@@ -289,6 +306,7 @@ export const FEEDBACK_PAGES: { id: FeedbackPage; label: string }[] = [
   { id: 'commitments', label: 'Commitments' },
   { id: 'spending', label: 'Spending' },
   { id: 'plan', label: 'Savings Plan' },
+  { id: 'debts', label: 'Debts & IOUs' },
   { id: 'settings', label: 'Account Settings' },
   { id: 'general', label: 'General / Other' },
 ];

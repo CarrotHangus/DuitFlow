@@ -21,6 +21,7 @@ export function createEmptyState(): FinanceState {
     savingsGoals: [],
     externalFunds: [],
     installments: [],
+    personalDebts: [],
   };
 }
 
@@ -152,6 +153,41 @@ export function createDemoState(currentMonthKey = getCurrentMonthKey()): Finance
         startMonthKey: shiftMonthKey(currentMonthKey, -4),
         dueDay: 20,
         paidMonthKeys: [shiftMonthKey(currentMonthKey, -2), shiftMonthKey(currentMonthKey, -1), currentMonthKey],
+      },
+    ],
+    personalDebts: [
+      {
+        id: 'd_ali',
+        personName: 'Ali',
+        direction: 'owed_to_me',
+        amount: 120,
+        paidAmount: 40,
+        reason: 'Weekend dinner split',
+        dueDate: `${currentMonthKey}-28`,
+        isSettled: false,
+        settledDate: '',
+      },
+      {
+        id: 'd_aina',
+        personName: 'Aina',
+        direction: 'i_owe',
+        amount: 85,
+        paidAmount: 0,
+        reason: 'Concert tickets',
+        dueDate: `${shiftMonthKey(currentMonthKey, 1)}-05`,
+        isSettled: false,
+        settledDate: '',
+      },
+      {
+        id: 'd_danish',
+        personName: 'Danish',
+        direction: 'owed_to_me',
+        amount: 50,
+        paidAmount: 50,
+        reason: 'Petrol share',
+        dueDate: `${currentMonthKey}-10`,
+        isSettled: true,
+        settledDate: `${currentMonthKey}-12`,
       },
     ],
   };

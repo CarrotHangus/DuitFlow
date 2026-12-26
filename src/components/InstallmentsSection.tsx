@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   CURRENCY_META,
@@ -55,7 +55,17 @@ export function InstallmentsSection({
   const [dueDay, setDueDay] = useState('15');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'active' | 'all'>('active');
+  const [formOpen, setFormOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!formOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') closeForm();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [formOpen]);
 
   const currencySymbol = CURRENCY_META[currency].symbol;
   const summary = useMemo(
@@ -81,6 +91,16 @@ export function InstallmentsSection({
     setError(null);
   }
 
+  function closeForm() {
+    setFormOpen(false);
+    resetForm();
+  }
+
+  function openAddModal() {
+    resetForm();
+    setFormOpen(true);
+  }
+
   function handleApplyPreset(preset: (typeof QUICK_INSTALLMENT_PRESETS)[number]) {
     setEditingId(null);
     setName(preset.name);
@@ -103,6 +123,7 @@ export function InstallmentsSection({
     setStartMonthKey(plan.startMonthKey || currentMonthKey);
     setDueDay(String(plan.dueDay || 15));
     setError(null);
+    setFormOpen(true);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -140,7 +161,7 @@ export function InstallmentsSection({
       paidMonthKeys: existing ? existing.paidMonthKeys : [],
     };
     onSaveInstallment(plan, !existing);
-    resetForm();
+    closeForm();
   }
 
   return (
@@ -169,202 +190,19 @@ export function InstallmentsSection({
               {formatCurrency(summary.totalRemainingBalance, currency)}
             </span>
           </div>
+          <button
+            type="button"
+            data-testid="open-add-installment-btn"
+            onClick={openAddModal}
+            className="m3-btn-tonal min-h-[40px] px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+            Add Installment
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          className="m3-card lg:col-span-5 p-6 sm:p-7 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-[18px] font-bold text-[var(--md-on-surface)]">
-              {editingId ? 'Edit Installment' : 'Add Installment Plan'}
-            </h3>
-            {editingId && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-                Cancel
-              </button>
-            )}
-          </div>
-
-          {!editingId && (
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_INSTALLMENT_PRESETS.map((preset) => (
-                <button
-                  key={preset.name}
-                  type="button"
-                  onClick={() => handleApplyPreset(preset)}
-                  className="min-h-[30px] px-3 rounded-full bg-[var(--md-secondary-container)] text-[11px] font-semibold text-[var(--md-on-secondary-container)] hover:brightness-95 transition-all whitespace-nowrap cursor-pointer"
-                >
-                  + {preset.name}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div>
-            <label htmlFor="inst-name" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-              Item / Plan name
-            </label>
-            <input
-              id="inst-name"
-              type="text"
-              maxLength={VALIDATION_LIMITS.maxNameLength}
-              placeholder="e.g. iPhone 16 Pro, Sofa Set"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError(null);
-              }}
-              className="m3-input w-full min-h-[46px] px-4 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label htmlFor="inst-category" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Type
-              </label>
-              <select
-                id="inst-category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as InstallmentCategory)}
-                className="m3-input w-full min-h-[46px] px-4 text-sm"
-              >
-                {INSTALLMENT_CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="inst-provider" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Provider (optional)
-              </label>
-              <input
-                id="inst-provider"
-                type="text"
-                maxLength={VALIDATION_LIMITS.maxNameLength}
-                placeholder="e.g. Atome, Maybank"
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-                className="m3-input w-full min-h-[46px] px-4 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label htmlFor="inst-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Monthly ({currencySymbol})
-              </label>
-              <input
-                id="inst-amount"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                placeholder="150"
-                value={monthlyAmount}
-                onChange={(e) => {
-                  setMonthlyAmount(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="m3-input no-spin w-full min-h-[46px] px-4 font-num text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="inst-due" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Due day (1–31)
-              </label>
-              <input
-                id="inst-due"
-                type="number"
-                min="1"
-                max="31"
-                value={dueDay}
-                onChange={(e) => setDueDay(e.target.value)}
-                className="m3-input w-full min-h-[46px] px-4 font-num text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="inst-total-months" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Tenure (mo)
-              </label>
-              <input
-                id="inst-total-months"
-                type="number"
-                min="1"
-                max={VALIDATION_LIMITS.maxInstallmentMonths}
-                value={totalMonths}
-                onChange={(e) => {
-                  setTotalMonths(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="m3-input w-full min-h-[46px] px-3 font-num text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="inst-prior" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Prior paid
-              </label>
-              <input
-                id="inst-prior"
-                type="number"
-                min="0"
-                max={VALIDATION_LIMITS.maxInstallmentMonths}
-                value={priorPaidMonths}
-                onChange={(e) => {
-                  setPriorPaidMonths(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="m3-input w-full min-h-[46px] px-3 font-num text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="inst-start" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
-                Start month
-              </label>
-              <input
-                id="inst-start"
-                type="month"
-                value={startMonthKey}
-                onChange={(e) => {
-                  setStartMonthKey(e.target.value);
-                  if (error) setError(null);
-                }}
-                className="m3-input w-full min-h-[46px] px-2.5 font-num text-xs"
-              />
-            </div>
-          </div>
-
-          {error && (
-            <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            className="m3-btn-filled w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 text-sm font-semibold cursor-pointer"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            {editingId ? 'Save Plan' : 'Add Installment Plan'}
-          </button>
-        </form>
-
-        <div className="m3-card lg:col-span-7 p-6 sm:p-7">
+      <div className="m3-card p-6 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <CalendarClock className="h-4.5 w-4.5 text-[var(--md-primary)]" />
@@ -398,7 +236,7 @@ export function InstallmentsSection({
           {visibleStatuses.length === 0 ? (
             <p className="py-10 text-center text-sm text-[var(--md-on-surface-variant)]">
               {installments.length === 0
-                ? 'No installment plans added yet. Add BNPL or credit card EPP plans on the left.'
+                ? 'No installment plans added yet. Click "Add Installment" to track BNPL or credit card EPP plans.'
                 : `No installment plans scheduled for ${formatMonthLabel(currentMonthKey, true)}.`}
             </p>
           ) : (
@@ -514,8 +352,225 @@ export function InstallmentsSection({
               })}
             </ul>
           )}
-        </div>
       </div>
+
+      {formOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
+          role="presentation"
+          onClick={closeForm}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="installment-modal-title"
+            data-testid="installment-form-modal"
+            className="m3-menu w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="meta-tag block">BNPL &amp; Credit Card EPP</span>
+                <h3
+                  id="installment-modal-title"
+                  className="mt-1 text-[20px] font-bold text-[var(--md-on-surface)]"
+                >
+                  {editingId ? 'Edit Installment' : 'Add Installment Plan'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close installment dialog"
+                onClick={closeForm}
+                className="m3-icon-btn h-9 w-9 inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!editingId && (
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_INSTALLMENT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => handleApplyPreset(preset)}
+                    className="min-h-[30px] px-3 rounded-full bg-[var(--md-secondary-container)] text-[11px] font-semibold text-[var(--md-on-secondary-container)] hover:brightness-95 transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    + {preset.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="inst-name" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                  Item / Plan name
+                </label>
+                <input
+                  id="inst-name"
+                  type="text"
+                  maxLength={VALIDATION_LIMITS.maxNameLength}
+                  placeholder="e.g. iPhone 16 Pro, Sofa Set"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  autoFocus
+                  className="m3-input w-full min-h-[46px] px-4 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="inst-category" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Type
+                  </label>
+                  <select
+                    id="inst-category"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as InstallmentCategory)}
+                    className="m3-input w-full min-h-[46px] px-4 text-sm"
+                  >
+                    {INSTALLMENT_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="inst-provider" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Provider (optional)
+                  </label>
+                  <input
+                    id="inst-provider"
+                    type="text"
+                    maxLength={VALIDATION_LIMITS.maxNameLength}
+                    placeholder="e.g. Atome, Maybank"
+                    value={provider}
+                    onChange={(e) => setProvider(e.target.value)}
+                    className="m3-input w-full min-h-[46px] px-4 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="inst-amount" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Monthly ({currencySymbol})
+                  </label>
+                  <input
+                    id="inst-amount"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    placeholder="150"
+                    value={monthlyAmount}
+                    onChange={(e) => {
+                      setMonthlyAmount(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="m3-input no-spin w-full min-h-[46px] px-4 font-num text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="inst-due" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Due day (1–31)
+                  </label>
+                  <input
+                    id="inst-due"
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={dueDay}
+                    onChange={(e) => setDueDay(e.target.value)}
+                    className="m3-input w-full min-h-[46px] px-4 font-num text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="inst-total-months" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Tenure (mo)
+                  </label>
+                  <input
+                    id="inst-total-months"
+                    type="number"
+                    min="1"
+                    max={VALIDATION_LIMITS.maxInstallmentMonths}
+                    value={totalMonths}
+                    onChange={(e) => {
+                      setTotalMonths(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="m3-input w-full min-h-[46px] px-3 font-num text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="inst-prior" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Prior paid
+                  </label>
+                  <input
+                    id="inst-prior"
+                    type="number"
+                    min="0"
+                    max={VALIDATION_LIMITS.maxInstallmentMonths}
+                    value={priorPaidMonths}
+                    onChange={(e) => {
+                      setPriorPaidMonths(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="m3-input w-full min-h-[46px] px-3 font-num text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="inst-start" className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5">
+                    Start month
+                  </label>
+                  <input
+                    id="inst-start"
+                    type="month"
+                    value={startMonthKey}
+                    onChange={(e) => {
+                      setStartMonthKey(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="m3-input w-full min-h-[46px] px-2.5 font-num text-xs"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <p role="alert" className="text-xs font-semibold text-[var(--md-error)]">
+                  {error}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="m3-btn-outlined min-h-[42px] px-4 text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="m3-btn-filled min-h-[42px] inline-flex items-center justify-center gap-2 px-5 text-xs sm:text-sm font-semibold cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.5} />
+                  {editingId ? 'Save Plan' : 'Add Installment Plan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
