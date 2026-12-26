@@ -330,7 +330,7 @@ export function DebtsView({
         </div>
 
         <p className="pt-4 text-xs text-[var(--md-on-surface-variant)]">
-          Personal reminders are kept separate from your monthly bills and budget calculations so your cashflow stays accurate.
+          Personal reminders are kept separate from your monthly bills and budget calculations.
         </p>
       </section>
 
@@ -429,7 +429,7 @@ export function DebtsView({
             </p>
             <p className="mt-1 text-xs text-[var(--md-on-surface-variant)] max-w-sm mx-auto">
               {debts.length === 0
-                ? 'Keep track of dinner splits, family loans, or cash borrowed from friends — with optional due dates and partial payments.'
+                ? 'Keep track of dinner splits, family loans, or cash borrowed from friends.'
                 : 'Try switching filters or clearing your search.'}
             </p>
           </div>

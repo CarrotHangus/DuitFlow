@@ -75,17 +75,6 @@ function getCategoryLabel(category: SavingsGoalCategory): string {
   return SAVINGS_GOAL_CATEGORIES.find((c) => c.id === category)?.label ?? 'Other Goal';
 }
 
-const SHORT_CATEGORY_LABELS: Record<SavingsGoalCategory, string> = {
-  emergency: 'Emergency',
-  home: 'Home',
-  travel: 'Travel',
-  vehicle: 'Vehicle',
-  education: 'Education',
-  investment: 'Invest',
-  tech: 'Tech',
-  other: 'Other',
-};
-
 function formatTargetDate(dateStr: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
   if (!match) return dateStr;
@@ -230,29 +219,24 @@ function GoalFormModal({
           </div>
 
           <div>
-            <span className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-2">
+            <label
+              htmlFor="goal-form-category"
+              className="block text-xs font-semibold text-[var(--md-on-surface-variant)] mb-1.5"
+            >
               Category
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {SAVINGS_GOAL_CATEGORIES.map((cat) => {
-                const active = category === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setCategory(cat.id)}
-                    className={`min-h-[40px] px-2.5 flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                      active
-                        ? 'rounded-full bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] border border-[var(--md-primary)]'
-                        : 'rounded-[14px] bg-[var(--md-surface-low)] text-[var(--md-on-surface-variant)] border border-transparent hover:bg-[var(--md-surface-high)] hover:text-[var(--md-on-surface)]'
-                    }`}
-                  >
-                    <GoalCategoryIcon category={cat.id} className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{SHORT_CATEGORY_LABELS[cat.id]}</span>
-                  </button>
-                );
-              })}
-            </div>
+            </label>
+            <select
+              id="goal-form-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as SavingsGoalCategory)}
+              className="m3-input w-full min-h-[48px] px-4 text-sm"
+            >
+              {SAVINGS_GOAL_CATEGORIES.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-2 gap-3.5">
