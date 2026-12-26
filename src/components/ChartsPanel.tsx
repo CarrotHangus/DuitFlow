@@ -1,7 +1,5 @@
 import { useMemo } from 'react';
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -17,7 +15,6 @@ import type { CurrencyCode } from '../types/finance';
 import {
   formatCurrency,
   type MonthlyChartPoint,
-  type ProjectionPoint,
 } from '../utils/budget';
 import { PALETTE_CHART_TOKENS, useTheme } from '../lib/theme';
 
@@ -176,8 +173,8 @@ export function MonthlyCashflowChart({ currency, monthlySeries }: MonthlyCashflo
   const colors = useM3ChartColors();
 
   return (
-    <div className="w-full h-[250px] sm:h-[290px] lg:flex-1 lg:min-h-[250px]" data-testid="monthly-cashflow-chart">
-      <ResponsiveContainer width="100%" height="100%">
+    <div className="w-full h-[260px] sm:h-[300px] lg:h-[320px] min-w-0 shrink-0" data-testid="monthly-cashflow-chart">
+      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
         <BarChart
           data={monthlySeries}
           margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
@@ -259,71 +256,6 @@ export function MonthlyCashflowChart({ currency, monthlySeries }: MonthlyCashflo
             maxBarSize={38}
           />
         </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-interface SavingsTrajectoryChartProps {
-  currency: CurrencyCode;
-  savingsProjection: ProjectionPoint[];
-}
-
-export function SavingsTrajectoryChart({
-  currency,
-  savingsProjection,
-}: SavingsTrajectoryChartProps) {
-  const colors = useM3ChartColors();
-  const gradientId = `m3SavingsFill-${colors.palette}-${colors.isDark ? 'd' : 'l'}`;
-
-  return (
-    <div className="w-full h-[126px]" data-testid="savings-projection-chart">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart
-          data={savingsProjection}
-          margin={{ top: 6, right: 6, left: 2, bottom: 0 }}
-        >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor={colors.primary} stopOpacity={0.28} />
-              <stop offset="95%" stopColor={colors.primary} stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
-          <XAxis
-            dataKey="monthLabel"
-            axisLine={false}
-            tickLine={false}
-            interval={2}
-            tick={{
-              fill: colors.onSurfaceVariant,
-              fontSize: 10,
-              fontFamily: 'Google Sans Flex, Roboto Flex, sans-serif',
-              fontWeight: 500,
-            }}
-          />
-          <Tooltip
-            contentStyle={{
-              backgroundColor: colors.surfaceLowest,
-              borderRadius: '14px',
-              border: `1px solid ${colors.outlineVariant}`,
-              color: colors.onSurface,
-              fontSize: '11px',
-              fontFamily: 'Google Sans Flex, Roboto Flex, sans-serif',
-              boxShadow: '0 6px 18px rgba(0,0,0,0.1)',
-            }}
-            labelStyle={{ color: colors.onSurfaceVariant }}
-            formatter={(val) => [formatCurrency(Number(val ?? 0), currency), 'Projected']}
-          />
-          <Area
-            isAnimationActive={false}
-            type="monotone"
-            dataKey="projectedTotal"
-            stroke={colors.primary}
-            strokeWidth={3}
-            fillOpacity={1}
-            fill={`url(#${gradientId})`}
-          />
-        </AreaChart>
       </ResponsiveContainer>
     </div>
   );

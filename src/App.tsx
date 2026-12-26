@@ -23,13 +23,11 @@ import {
   buildCategoryAllocations,
   buildMonthlyChartSeries,
   buildProfileForMonth,
-  buildSavingsProjection,
   calculateBudgetSummary,
   endCommitmentFromMonth,
   excludeCommitmentMonth,
   formatMonthLabel,
   getCurrentMonthKey,
-  getEffectiveCurrentSavings,
   resolveCommitmentsForMonth,
   resolveMonthIncome,
   roundMoney,
@@ -259,22 +257,6 @@ function DuitFlowApp() {
         6,
       ),
     [state.monthlySnapshots, currentMonthKey, summary],
-  );
-
-  const effectiveSavings = useMemo(
-    () => getEffectiveCurrentSavings(state.profile, state.savingsGoals),
-    [state.profile, state.savingsGoals],
-  );
-
-  const savingsProjection = useMemo(
-    () =>
-      buildSavingsProjection(
-        effectiveSavings,
-        summary.suggestedSavings,
-        currentMonthKey,
-        12,
-      ),
-    [effectiveSavings, summary.suggestedSavings, currentMonthKey],
   );
 
   function upsertSnapshotLocally(
@@ -1051,10 +1033,7 @@ function DuitFlowApp() {
               commitments={monthCommitments}
               monthExpenses={monthExpenses}
               monthlySeries={monthlySeries}
-              categoryAllocations={categoryAllocations}
-              savingsProjection={savingsProjection}
               savingsGoals={state.savingsGoals}
-              onChangeStrategy={(s) => void handleChangeStrategy(s)}
               onToggleCommitmentPaid={(id) => void handleToggleCommitmentPaid(id)}
               onSaveMonthIncome={(mk, main, side) => void handleSaveMonthIncome(mk, main, side)}
               onResetMonthIncome={(mk) => void handleResetMonthIncome(mk)}
