@@ -162,9 +162,6 @@ export function DashboardView({
       {/* Expressive Hero Ribbon */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
         <div>
-          <span className="meta-tag block">
-            Overview · {formatMonthLabel(currentMonthKey, true)}
-          </span>
           <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
             Monthly Cashflow
           </h1>

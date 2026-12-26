@@ -184,7 +184,6 @@ export function CommitmentsView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <span className="meta-tag block">{formatMonthLabel(currentMonthKey, true)} · Bills &amp; Installments</span>
           <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
             Commitments
           </h1>

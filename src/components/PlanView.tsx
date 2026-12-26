@@ -60,10 +60,10 @@ export function PlanView({
   return (
     <div className="space-y-5">
       <div>
-        <span className="meta-tag block">Spending &amp; Savings Guide</span>
         <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.05] text-[var(--md-on-surface)]">
           Savings Plan
         </h1>
+        <span className="meta-tag block">Spending &amp; Savings Guide</span>
       </div>
 
       {/* 1. Multiple Saving Goals Hub */}
