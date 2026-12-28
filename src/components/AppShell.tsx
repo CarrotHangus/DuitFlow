@@ -52,7 +52,7 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-[var(--md-bg)] text-[var(--md-on-surface)] flex flex-col">
       {/* Top M3 Expressive Header (56px mobile, 68px desktop) */}
-      <header className="m3-header sticky top-0 z-30 h-[56px] lg:h-[68px] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 shrink-0 border-b border-[var(--md-outline-variant)]/45">
+      <header className="m3-header sticky top-0 z-30 min-h-[56px] lg:min-h-[68px] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 shrink-0 border-b border-[var(--md-outline-variant)]/45">
         {/* Brand */}
         <div className="flex items-center gap-2.5 shrink-0">
           <BrandMark className="h-8 w-8 shrink-0" />
@@ -156,14 +156,14 @@ export function AppShell({
       </header>
 
       {/* Main Content Canvas */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-7 pb-24 lg:pb-10 flex flex-col">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-7 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10 flex flex-col">
         {children}
       </main>
 
-      {/* Mobile M3 Expressive Bottom Navigation Bar (66px; 56+66=122px ≈ 14.4% of 844px) */}
+      {/* Mobile M3 Expressive Bottom Navigation Bar (66px + safe area) */}
       <nav
         aria-label="Mobile navigation"
-        className="m3-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[66px] grid grid-cols-5 items-center px-1"
+        className="m3-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[66px] grid grid-cols-5 items-center px-1"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

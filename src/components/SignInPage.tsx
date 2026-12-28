@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Loader2, Lock } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { PWAInstallButton } from './PWAInstallButton';
 import type { LegalDoc } from './LegalPage';
 
 interface SignInPageProps {
@@ -283,6 +284,8 @@ export function SignInPage({ busy, error, onSignIn, onOpenLegal }: SignInPagePro
               </>
             )}
           </button>
+
+          <PWAInstallButton variant="subtle" />
 
           <div className="pt-4 border-t m3-divider space-y-2.5 text-center">
             <p className="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">

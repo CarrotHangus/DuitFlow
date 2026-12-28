@@ -22,6 +22,7 @@ import {
 } from '../types/finance';
 import { PIXEL_PALETTES, useTheme } from '../lib/theme';
 import { UserAvatar } from './UserMenu';
+import { PWAInstallButton } from './PWAInstallButton';
 import type { LegalDoc } from './LegalPage';
 
 const CURRENCIES: CurrencyCode[] = ['MYR', 'USD', 'SGD', 'GBP', 'EUR'];
@@ -179,6 +180,9 @@ export function AccountSettingsView({
           </div>
         )}
       </section>
+
+      {/* Install App on Device */}
+      <PWAInstallButton variant="card" />
 
       {/* Financial Preferences Card */}
       <section className="m3-card p-6 sm:p-7 space-y-5">

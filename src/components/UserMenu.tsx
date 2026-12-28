@@ -11,6 +11,7 @@ import {
 import type { User } from 'firebase/auth';
 import { PIXEL_PALETTES, useTheme } from '../lib/theme';
 import { SplitSwatch } from './ThemeToggle';
+import { PWAInstallButton } from './PWAInstallButton';
 
 function getUserInitials(user: Pick<User, 'displayName' | 'email'>): string {
   const source = (user.displayName || user.email || 'U').trim();
@@ -181,6 +182,7 @@ export function UserMenu({
               <Settings className="h-4 w-4 text-[var(--md-on-surface-variant)]" />
               Account Settings
             </button>
+            <PWAInstallButton variant="menu" onAfterAction={() => setOpen(false)} />
           </div>
 
           <div className="my-1.5 border-t m3-divider" />

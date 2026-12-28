@@ -87,6 +87,7 @@ import { LegalPage, resolveLegalRoute, type LegalDoc } from './components/LegalP
 import { FeedbackView } from './components/FeedbackView';
 import { AdminFeedbackView } from './components/AdminFeedbackView';
 import { DebtsView } from './components/DebtsView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 function DuitFlowApp() {
   const [state, setState] = useState<FinanceState>(() => createEmptyState());
@@ -1157,6 +1158,7 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <DuitFlowApp />
+        <OfflineIndicator />
       </ThemeProvider>
     </ErrorBoundary>
   );

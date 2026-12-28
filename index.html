@@ -2,7 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3f6fc" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="DuitFlow" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <title>DuitFlow — Monthly Financial Tracker</title>
     <meta name="description" content="Personal financial tracker to set monthly income, manage commitments, get smart spending and savings suggestions, and track monthly charts." />
     <meta property="og:title" content="DuitFlow — Monthly Financial Tracker" />
@@ -14,19 +22,29 @@
     <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,400..800,0..100&family=Roboto+Flex:opsz,wght@8..144,400..800&display=swap" rel="stylesheet" />
     <script>
       (function () {
+        var metaBg = {
+          blue: ['#f3f6fc', '#101319'],
+          green: ['#f2f7f3', '#0f1511'],
+          violet: ['#f8f5fc', '#141118'],
+          coral: ['#fcf5f5', '#181112'],
+          teal: ['#f1f8f8', '#0e1515'],
+          amber: ['#fbf7f0', '#17130d'],
+        };
         try {
           var mode = localStorage.getItem('clearledger_theme');
-          if (mode === 'dark') {
+          var isDark = mode === 'dark';
+          if (isDark) {
             document.documentElement.classList.add('dark');
           } else {
             document.documentElement.classList.remove('dark');
           }
           var color = localStorage.getItem('clearledger_palette');
-          var allowed = ['blue', 'green', 'violet', 'coral', 'teal', 'amber'];
-          document.documentElement.setAttribute(
-            'data-palette',
-            allowed.indexOf(color) !== -1 ? color : 'blue'
-          );
+          var palette = metaBg[color] ? color : 'blue';
+          document.documentElement.setAttribute('data-palette', palette);
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) {
+            themeMeta.setAttribute('content', metaBg[palette][isDark ? 1 : 0]);
+          }
         } catch (e) {
           document.documentElement.setAttribute('data-palette', 'blue');
         }

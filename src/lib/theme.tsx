@@ -261,6 +261,23 @@ function readInitialPalette(): PaletteId {
   return 'blue';
 }
 
+const PALETTE_BG_COLORS: Record<PaletteId, Record<ThemeMode, string>> = {
+  blue: { light: '#f3f6fc', dark: '#101319' },
+  green: { light: '#f2f7f3', dark: '#0f1511' },
+  violet: { light: '#f8f5fc', dark: '#141118' },
+  coral: { light: '#fcf5f5', dark: '#181112' },
+  teal: { light: '#f1f8f8', dark: '#0e1515' },
+  amber: { light: '#fbf7f0', dark: '#17130d' },
+};
+
+function syncThemeColorMeta(mode: ThemeMode, id: PaletteId) {
+  if (typeof document === 'undefined') return;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', PALETTE_BG_COLORS[id][mode]);
+  }
+}
+
 function applyThemeToDom(mode: ThemeMode) {
   const root = document.documentElement;
   if (mode === 'dark') {
@@ -290,7 +307,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     applyThemeToDom(theme);
-  }, [theme]);
+    syncThemeColorMeta(theme, palette);
+  }, [theme, palette]);
 
   useEffect(() => {
     applyPaletteToDom(palette);
